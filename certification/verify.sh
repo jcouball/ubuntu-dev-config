@@ -473,6 +473,32 @@ if command -v zsh >/dev/null 2>&1; then
   else
     bad "cannot start an interactive shell to test: 'script' is not installed"
   fi
+
+  # The ssh-agent, as a command run over ssh finds it: a zsh that is neither a
+  # login shell nor interactive, started without SSH_AUTH_SOCK. It reads
+  # .zshenv, which names the agent systemd starts for the user.
+  # shellcheck disable=SC2016  # Expanded by the zsh this starts, not here.
+  kept_sock="$(SSH_AUTH_SOCK=/nonexistent/agent zsh -c 'printf "%s" "$SSH_AUTH_SOCK"' 2>/dev/null)"
+  if [ "$kept_sock" = "/nonexistent/agent" ]; then
+    ok "a shell keeps an SSH_AUTH_SOCK that is already set"
+  else
+    bad "a shell replaces an SSH_AUTH_SOCK that is already set" "it became '${kept_sock}'; .zshenv should leave it alone"
+  fi
+
+  agent_sock="${XDG_RUNTIME_DIR:-}/openssh_agent"
+  if [ "$HAS_SYSTEMD" -eq 1 ]; then
+    # shellcheck disable=SC2016  # Expanded by the zsh this starts, not here.
+    found_sock="$(env -u SSH_AUTH_SOCK zsh -c 'printf "%s" "$SSH_AUTH_SOCK"' 2>/dev/null)"
+    if [ ! -S "$agent_sock" ]; then
+      bad "no ssh-agent socket at $agent_sock" "systemctl --user status ssh-agent.socket"
+    elif [ "$found_sock" = "$agent_sock" ]; then
+      ok "a shell started without SSH_AUTH_SOCK finds the ssh-agent"
+    else
+      bad "a shell started without SSH_AUTH_SOCK has '${found_sock}'" "expected $agent_sock, set in .zshenv"
+    fi
+  else
+    excluded "ssh-agent socket not verified" "systemd is not running here"
+  fi
 else
   bad "zsh not installed"
 fi
