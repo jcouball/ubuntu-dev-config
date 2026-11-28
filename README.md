@@ -410,6 +410,16 @@ user's systemd instance, which stops when the last session of `james` ends,
 at the desktop or over ssh, and takes the unlocked keys with it. The next
 login starts a new agent, and ssh asks again.
 
+**A host's key is recorded the first time rama connects to it,** without a
+question, and checked every time after that (`StrictHostKeyChecking
+accept-new`). When a machine has been rebuilt its key is new, and ssh refuses
+the connection with "REMOTE HOST IDENTIFICATION HAS CHANGED". Having confirmed
+the rebuild is the reason, remove the old key and connect again:
+
+```bash
+ssh-keygen -R cortex
+```
+
 **To take a key away from rama,** remove it from the agent and then delete the
 file, in the session the key was used from:
 
