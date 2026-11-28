@@ -394,12 +394,21 @@ To give rama the key for cortex:
 For another machine, use its name in place of `cortex`. The key can stay on
 rama for as long as rama needs the connection.
 
-**The passphrase is meant to be asked once.** ssh asks for it on the first
-connection and hands the unlocked key to rama's ssh-agent, which answers for
-it from then on (`AddKeysToAgent yes` in `~/.ssh/config`). This does not work
-yet in an ssh session into rama: the shell there does not know where the agent
-is, so ssh asks on every connection.
-[#34](https://github.com/jcouball/ubuntu-dev-config/issues/34) is the fix.
+**The passphrase is asked once.** ssh asks for it on the first connection and
+hands the unlocked key to rama's ssh-agent, which answers for it from then on
+(`AddKeysToAgent yes` in `~/.ssh/config`). systemd starts that agent for the
+user, at `$XDG_RUNTIME_DIR/openssh_agent`. A shell reached over ssh is not
+told where it is, so `.zshenv` and `.bashrc` set `SSH_AUTH_SOCK` to it when
+nothing else has. A value that is already set is kept: the desktop session
+is given GNOME's agent, at `$XDG_RUNTIME_DIR/gcr/ssh`. An ssh session never
+arrives with one, because rama's sshd refuses agent forwarding
+(`DisableForwarding yes`): `ssh -A rama` gets rama's own agent like any other
+session.
+
+Once means once for as long as someone is logged in. The agent belongs to the
+user's systemd instance, which stops when the last session of `james` ends,
+at the desktop or over ssh, and takes the unlocked keys with it. The next
+login starts a new agent, and ssh asks again.
 
 **To take a key away from rama,** remove it from the agent and then delete the
 file, in the session the key was used from:
@@ -412,14 +421,10 @@ rm ~/.ssh/id_ed25519_cortex
 Deleting the file alone is not enough: the agent keeps its copy of the key
 for as long as the agent runs.
 
-Run `ssh-add -d` in a session that can reach the agent the key was given to.
-Today that is a terminal at rama's desktop. An ssh session into rama does not
-know where the agent is
-([#34](https://github.com/jcouball/ubuntu-dev-config/issues/34)), so `ssh-add`
-there answers "Could not open a connection to your authentication agent" while
-the desktop's agent may still hold the key. That answer says only that this
-session has no agent. Delete the file without `ssh-add -d` only when the key
-was never used from a session that has one.
+Run `ssh-add -d` in a session that reaches the agent the key was given to:
+`ssh-add -l` lists the keys the session's agent holds. An ssh session into
+rama and a terminal at its desktop use different agents, so a key used from
+both has to be removed in both.
 
 The config reaches each machine by its tailnet name, so Tailscale has to be
 running on rama and on the machine being opened.
@@ -846,15 +851,16 @@ looking into a failure. It cannot be recorded.
 and counts it as excluded:
 
 - **systemd.** A container has none, so the host name, the snaps, the
-  firewall and a running sshd are not verified.
+  firewall, a running sshd, a running and signed-in tailscaled and the
+  ssh-agent socket are not verified.
 - **udev.** No udevd runs in a container, so script 08 writes its rule and
   skips the reload and the trigger. Whether the rule is in force is not
   verified.
 - **A desktop session.** GNOME is not installed in the container, so the
   terminal font, the dock and the mouse are not verified.
 
-A run in a container on rama ends with 6 excluded. `verify.sh` on rama itself
-covers all six.
+A run in a container on rama ends with 8 excluded. `verify.sh` on rama itself
+covers all eight.
 
 The container has the architecture of the machine it runs on. This repo
 targets amd64: on an Apple silicon Mac the container is arm64, the amd64-only

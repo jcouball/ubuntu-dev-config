@@ -13,6 +13,11 @@ if [[ -d /usr/lib/jvm/default-java ]]; then
   export JAVA_HOME=/usr/lib/jvm/default-java
 fi
 
+# See .zshenv: where the ssh-agent is, for a shell reached over ssh.
+if [[ -z ${SSH_AUTH_SOCK:-} && -S ${XDG_RUNTIME_DIR:-}/openssh_agent ]]; then
+  export SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/openssh_agent
+fi
+
 # See .zshrc: interactive shells let mise manage PATH directly.
 if [[ $- == *i* ]] && command -v mise >/dev/null 2>&1; then
   eval "$(mise activate bash)"
