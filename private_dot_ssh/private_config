@@ -38,6 +38,10 @@ Host sophon
   IdentityFile ~/.ssh/id_ed25519_sophon
   IdentitiesOnly yes
   ForwardAgent no
+  # sophon runs OpenSSH for Windows 9.5, which offers no post-quantum key
+  # exchange, and ssh warns about that on every connection. Accepted on the
+  # LAN and the tailnet; this silences only that warning.
+  WarnWeakCrypto no-pq-kex
 
 # No ForwardAgent here: a forwarded agent lets the remote host use every loaded
 # key for as long as the session lasts. Turn it on per host, in a Host block
