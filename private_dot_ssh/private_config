@@ -45,6 +45,8 @@ Host sophon
 
 Host *
   ServerAliveInterval 60
-  StrictHostKeyChecking no
+  # accept-new: a host seen for the first time is added to known_hosts without
+  # a question, and a host whose key has changed is refused.
+  StrictHostKeyChecking accept-new
   CASignatureAlgorithms +ssh-rsa
   AddKeysToAgent yes
