@@ -378,7 +378,8 @@ Check from the client: `ssh rama 'ruby -v'` prints mise's Ruby.
 rama can open `neuromancer`, `cortex` and `sophon` by name once it holds the
 key for that machine. The private keys are kept on the primary development
 machine, which is Neuromancer. rama normally holds none, so `ssh cortex` from
-rama is refused until it is given the key.
+rama is refused until it is given the key. It holds the keys only while it is
+the primary development machine, and they come off when it stops being that.
 
 To give rama the key for cortex:
 
@@ -391,8 +392,7 @@ To give rama the key for cortex:
 
 2. On rama, connect: `ssh cortex`.
 
-For another machine, use its name in place of `cortex`. The key can stay on
-rama for as long as rama needs the connection.
+For another machine, use its name in place of `cortex`.
 
 **The passphrase is asked once.** ssh asks for it on the first connection and
 hands the unlocked key to rama's ssh-agent, which answers for it from then on

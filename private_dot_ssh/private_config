@@ -4,9 +4,9 @@
 # THE OTHER MACHINES. Each accepts one key, named for the machine it opens.
 # The private keys are kept on the primary development machine, which is
 # Neuromancer, so rama normally holds none. To connect from rama, put a copy
-# of the key at the path its block names. It can stay as long as rama needs
-# the connection. The names are the ones the machines have on the tailnet, so
-# Tailscale has to be running at both ends.
+# of the key at the path its block names. rama holds the keys only while it is
+# the primary development machine. The names are the ones the machines have on
+# the tailnet, so Tailscale has to be running at both ends.
 #
 # These blocks take AddKeysToAgent yes from Host * below: ssh hands the
 # unlocked key to rama's ssh-agent, so the passphrase is asked once. The agent
