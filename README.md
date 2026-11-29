@@ -281,8 +281,10 @@ files; both still work.
 
 There is one key for rama, `id_ed25519_rama`, used for rama alone. Its private
 half is kept in 1Password as an SSH Key item of the same name, and every
-client holds a copy. Each copy should have a passphrase, so a copy of the key
-file is useless on its own. Nothing here can enforce that.
+client holds a copy. A copy on a machine that travels should have a
+passphrase, so a stolen copy of the file is useless on its own. A copy on a
+machine that stays at home has none, so it works after a restart with nobody
+there to type one. Nothing here can enforce either.
 
 **The firewall does not cover Docker.** Docker publishes ports with its own
 packet-filter rules, which run ahead of ufw's, so `docker run -p 8080:80` is
@@ -344,7 +346,8 @@ rama.
 
 On the client, save the private key from the `id_ed25519_rama` item in
 1Password to `~/.ssh/id_ed25519_rama`. 1Password hands the key over without a
-passphrase, so give the copy one:
+passphrase. On a client that travels, give the copy one; on a client that
+stays at home, leave out the `ssh-keygen -p` line:
 
 ```bash
 chmod 600 ~/.ssh/id_ed25519_rama
@@ -390,25 +393,50 @@ To give rama the key for cortex:
    ssh rama 'chmod 600 ~/.ssh/id_ed25519_cortex'
    ```
 
-2. On rama, connect: `ssh cortex`.
+2. On rama, take the passphrase off rama's copy:
+
+   ```bash
+   ssh-keygen -p -f ~/.ssh/id_ed25519_cortex
+   ```
+
+   It asks for the old passphrase, and twice for a new one: press Enter both
+   times. The copy on Neuromancer keeps its passphrase.
+
+3. On rama, connect: `ssh cortex`.
 
 For another machine, use its name in place of `cortex`.
 
-**The passphrase is asked once.** ssh asks for it on the first connection and
-hands the unlocked key to rama's ssh-agent, which answers for it from then on
-(`AddKeysToAgent yes` in `~/.ssh/config`). systemd starts that agent for the
-user, at `$XDG_RUNTIME_DIR/openssh_agent`. A shell reached over ssh is not
-told where it is, so `.zshenv` and `.bashrc` set `SSH_AUTH_SOCK` to it when
-nothing else has. A value that is already set is kept: the desktop session
-is given GNOME's agent, at `$XDG_RUNTIME_DIR/gcr/ssh`. An ssh session never
-arrives with one, because rama's sshd refuses agent forwarding
-(`DisableForwarding yes`): `ssh -A rama` gets rama's own agent like any other
-session.
+**rama's copies have no passphrase, because rama stays at home.** A copy with
+none works straight after a restart, with nobody logged in, and nothing is
+typed. What a passphrase would protect is the file, if it were stolen or
+copied, and anything running as `james` on rama can use a key without a
+prompt either way. A machine that travels keeps the passphrase on its copies.
+
+**There is no `AddKeysToAgent` in rama's ssh config,** so ssh gives no key to
+the agent by itself. A key with no passphrase gains nothing there, and a key
+the agent holds goes on working after its file is deleted. With none in the
+agent, deleting the file takes the key away. sophon's config leaves it out
+too.
+
+**A copy that keeps its passphrase is asked for on every connection** until
+it is in rama's ssh-agent. Add it once:
+
+```bash
+ssh-add ~/.ssh/id_ed25519_cortex
+```
+
+systemd starts that agent for the user, at `$XDG_RUNTIME_DIR/openssh_agent`.
+A shell reached over ssh is not told where it is, so `.zshenv` and `.bashrc`
+set `SSH_AUTH_SOCK` to it when nothing else has. A value that is already set
+is kept: the desktop session is given GNOME's agent, at
+`$XDG_RUNTIME_DIR/gcr/ssh`. An ssh session never arrives with one, because
+rama's sshd refuses agent forwarding (`DisableForwarding yes`): `ssh -A rama`
+gets rama's own agent like any other session.
 
 Once means once for as long as someone is logged in. The agent belongs to the
 user's systemd instance, which stops when the last session of `james` ends,
-at the desktop or over ssh, and takes the unlocked keys with it. The next
-login starts a new agent, and ssh asks again.
+at the desktop or over ssh, and takes the unlocked keys with it. After that,
+run `ssh-add` again.
 
 **A host's key is recorded the first time rama connects to it,** without a
 question, and checked every time after that (`StrictHostKeyChecking
@@ -420,21 +448,33 @@ the rebuild is the reason, remove the old key and connect again:
 ssh-keygen -R cortex
 ```
 
-**To take a key away from rama,** remove it from the agent and then delete the
-file, in the session the key was used from:
+**To take a key away from rama,** look first at what the agent holds, take
+the key out if it is there, and then delete the file:
 
-```bash
-ssh-add -d ~/.ssh/id_ed25519_cortex
-rm ~/.ssh/id_ed25519_cortex
-```
+1. List the agent's keys: `ssh-add -l`. `ssh-keygen -lf <file>` prints a
+   key's fingerprint, to compare with those lines.
+2. If the key is listed, take it out:
 
-Deleting the file alone is not enough: the agent keeps its copy of the key
-for as long as the agent runs.
+   ```bash
+   ssh-add -d ~/.ssh/id_ed25519_cortex
+   ```
 
-Run `ssh-add -d` in a session that reaches the agent the key was given to:
-`ssh-add -l` lists the keys the session's agent holds. An ssh session into
-rama and a terminal at its desktop use different agents, so a key used from
-both has to be removed in both.
+   Left in, the agent's copy goes on working for as long as the agent runs,
+   however the key got there. Skip this step for a key that is not listed:
+   `ssh-add -d` then fails with `agent refused operation`.
+3. Delete the file:
+
+   ```bash
+   rm ~/.ssh/id_ed25519_cortex
+   ```
+
+`ssh-add -d` reads the key from its file, so it fails once the file is gone.
+If it already is, `ssh-add -D` empties the agent, or `ssh-add -d` takes a
+`.pub` file made from that key's line in `ssh-add -L`.
+
+Do this in a session that reaches the agent the key was given to. An ssh
+session into rama and a terminal at its desktop use different agents, so a
+key used from both has to be removed in both.
 
 The config reaches each machine by its tailnet name, so Tailscale has to be
 running on rama and on the machine being opened.
