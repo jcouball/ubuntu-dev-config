@@ -8,10 +8,15 @@
 # the primary development machine. The names are the ones the machines have on
 # the tailnet, so Tailscale has to be running at both ends.
 #
-# These blocks take AddKeysToAgent yes from Host * below: ssh hands the
-# unlocked key to rama's ssh-agent, so the passphrase is asked once. The agent
-# keeps the key after its file is deleted, so taking a key away means
-# `ssh-add -d` as well. The README has the steps.
+# A KEY'S PASSPHRASE. rama stays at home, so its copies have none: ssh reads
+# the file, and a connection works straight after a restart with nobody
+# logged in. A copy that keeps its passphrase is asked for on every
+# connection until `ssh-add <file>` gives it to rama's ssh-agent, once per
+# login.
+#
+# NO AddKeysToAgent, on purpose. A key with no passphrase gains nothing in the
+# agent, and the agent's copy goes on working after the file is deleted. With
+# none there, deleting the file takes the key away. The README has the steps.
 
 Host neuromancer
   HostName neuromancer
@@ -53,4 +58,3 @@ Host *
   # a question, and a host whose key has changed is refused.
   StrictHostKeyChecking accept-new
   CASignatureAlgorithms +ssh-rsa
-  AddKeysToAgent yes

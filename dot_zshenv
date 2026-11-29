@@ -23,8 +23,8 @@ fi
 
 # Where the ssh-agent is. systemd starts one for the user at
 # $XDG_RUNTIME_DIR/openssh_agent, and a shell reached over ssh is not told:
-# without this, `AddKeysToAgent yes` in ~/.ssh/config does nothing there and a
-# key's passphrase is asked on every connection. A value that is already set
+# without this, `ssh-add` there cannot reach the agent, and a key that keeps
+# its passphrase is asked for on every connection. A value that is already set
 # is kept: the desktop session names its own agent. sshd here refuses agent
 # forwarding (sshd-rama.conf), so an ssh session never arrives with one.
 if [[ -z ${SSH_AUTH_SOCK:-} && -S ${XDG_RUNTIME_DIR:-}/openssh_agent ]]; then
