@@ -4,15 +4,16 @@
 # reads (sshd-rama.conf). Deleting a line and applying revokes that key.
 #
 # PUBLIC KEYS ONLY. This repo is public. The private half is in 1Password and
-# on each client, and is never committed anywhere.
+# on the primary development machine, and is never committed anywhere.
 #
 # One key per line, with these options in front of it:
 #
 #   restrict   no port, agent or X11 forwarding, no pty, no ~/.ssh/rc.
 #   pty        gives back the pty, so `ssh rama` works by hand.
 #
-# There is one key for rama, id_ed25519_rama, and every client holds a copy.
-# It is used for rama alone. A copy on a machine that travels has a
+# There is one key for rama, id_ed25519_rama, used for rama alone. The primary
+# development machine holds a copy; another machine holds one only while it
+# is the primary development machine. A copy on a machine that travels has a
 # passphrase, which is what makes a stolen copy of the file useless; a copy on
 # a machine that stays at home has none. No from= address restriction:
 # the firewall already limits logins to the LAN and the tailnet, and from=

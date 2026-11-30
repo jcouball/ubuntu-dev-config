@@ -280,8 +280,10 @@ tunnels, and no key option can turn it back on. Use `scp` or `sftp` to move
 files; both still work.
 
 There is one key for rama, `id_ed25519_rama`, used for rama alone. Its private
-half is kept in 1Password as an SSH Key item of the same name, and every
-client holds a copy. A copy on a machine that travels should have a
+half is kept in 1Password as an SSH Key item of the same name, and on the
+primary development machine, which is Neuromancer. Another machine holds a
+copy only while it is the primary development machine, and the copy comes off
+when it stops being that. A copy on a machine that travels should have a
 passphrase, so a stolen copy of the file is useless on its own. A copy on a
 machine that stays at home has none, so it works after a restart with nobody
 there to type one. Nothing here can enforce either.
@@ -341,8 +343,11 @@ just restarted fails until some other connection is made to it:
 ### Set up a client
 
 The key is already listed in `private_dot_ssh/private_authorized_keys`, so a
-new client needs only its own copy of the private half. Nothing changes on
-rama.
+client needs only its own copy of the private half. Nothing changes on rama.
+The client is the primary development machine: set one up when a machine
+takes that role. When it gives the role up, take the key off it as
+[Connect from rama to another machine](#connect-from-rama-to-another-machine)
+describes for rama: `ssh-add -d` if the agent holds it, then delete the file.
 
 On the client, save the private key from the `id_ed25519_rama` item in
 1Password to `~/.ssh/id_ed25519_rama`. 1Password hands the key over without a
@@ -481,8 +486,8 @@ running on rama and on the machine being opened.
 
 ### Replace the key
 
-Every client shares the one key, so replacing it locks all of them out until
-each has the new private half.
+Replacing the key locks out every machine that holds a copy, normally only
+the primary development machine, until it has the new private half.
 
 Make the new key on any machine. `ssh-keygen` asks for a passphrase; give it
 one.
@@ -504,15 +509,16 @@ git push
 
 On rama, run `chezmoi update`, at the machine or over a session that is
 already open, because the old key stops working once its line is gone. Then
-repeat [Set up a client](#set-up-a-client) on each client.
+repeat [Set up a client](#set-up-a-client) on each machine that held the old
+key.
 
 ### Revoke the key
 
 Delete its line from `private_dot_ssh/private_authorized_keys` and run
 `chezmoi apply`. sshd reads the file on every login, so the key stops working
-at once, on every client. A session the key already opened stays open:
-`loginctl list-sessions` lists them and `sudo loginctl terminate-session ID`
-ends one.
+at once, on every machine that holds a copy. A session the key already opened
+stays open: `loginctl list-sessions` lists them and
+`sudo loginctl terminate-session ID` ends one.
 
 ### Open a port
 
