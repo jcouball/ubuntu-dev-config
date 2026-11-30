@@ -332,8 +332,10 @@ sophon over the LAN.
 What limits the tailnet is who is on it. Only machines signed in to this
 tailnet can send anything, and the tailnet's access rules, in the admin
 console, say which of them may reach which ports. Those rules are not managed
-here, and by default they allow everything. To keep a service off the tailnet,
-bind it to the loopback address or to rama's LAN address.
+here, and by default they allow everything. They are left that way on purpose:
+only the owner's devices are signed in to the tailnet, and each may reach the
+others. To keep a service off the tailnet, bind it to the loopback address or
+to rama's LAN address.
 
 **Check a machine that has restarted with `ssh <name> hostname`, not
 `tailscale ping`.** From the Mac app, `tailscale ping` to a machine that has
