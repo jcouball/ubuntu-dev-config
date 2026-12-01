@@ -690,6 +690,30 @@ directory, or the key file itself has been somewhere it should not be.
    read james's files on rama, and so was everything else in that home
    directory.
 
+## Secrets
+
+This repo is **public**. A value committed and deleted in the next commit is
+still in the history, in every clone, and in GitHub's API. Rotation is the only
+remedy.
+
+No secret is kept in it: no template reads 1Password and no file is encrypted.
+The keys this README describes are made or copied by hand.
+
+| Secret | Where it is kept |
+| --- | --- |
+| The private half of rama's login key, `id_ed25519_rama` | 1Password, and the primary development machine: see [Remote access over SSH](#remote-access-over-ssh) |
+| The deploy key | rama alone, and not 1Password: see [Deploy key](#deploy-key) |
+
+[private_dot_ssh/private_authorized_keys](private_dot_ssh/private_authorized_keys)
+holds public keys, which are safe to publish.
+
+### If a machine is lost or stolen
+
+The steps for a lost or stolen machine, and for a drive or a machine that
+leaves the house for repair, sale or recycling, are in the 1Password secure
+note "Lost or stolen machine, and drive disposal". They are not here because
+this repo is public.
+
 ## Scripts
 
 chezmoi runs these in order during `chezmoi apply`. All but the last are
