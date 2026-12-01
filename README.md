@@ -140,7 +140,9 @@ Afterwards, by hand:
    membership take effect.
 4. Log into 1Password.
 5. Sign in to mail in Thunderbird, and set View > Layout to Classic View.
-6. Run `claude` and `gh auth login` to sign in to each.
+6. Run `claude` to sign in. Run `gh auth login` only if rama is the primary
+   development machine: see
+   [Change the primary development machine](#change-the-primary-development-machine).
 7. Sign in to VS Code with GitHub and turn on Settings Sync.
 8. Sign in to Telegram: scan its QR code from the phone app.
 9. In Warp, set Terminal font to `MesloLGS NF` under Settings > Appearance >
@@ -522,6 +524,52 @@ at once, on every machine that holds a copy. A session the key already opened
 stays open: `loginctl list-sessions` lists them and
 `sudo loginctl terminate-session ID` ends one.
 
+### Change the primary development machine
+
+One machine at a time is the primary development machine: the one the
+configuration repos are worked on from. Today it is Neuromancer. Any of the
+four can take the role. What follows the role, on rama:
+
+| What | While rama has the role | While it does not |
+| --- | --- | --- |
+| The other machines' ssh keys | a copy of each, with no passphrase | none |
+| `gh` | logged in | logged out |
+
+rama's chezmoi source follows `main` either way, and its
+[deploy key](#deploy-key) stays.
+
+`gh` holds the account's GitHub login, which can write to every repository the
+account can. So it is logged in only where the work needs it, like the keys.
+rama needs it for nothing else: `record.sh` pushes with the
+[deploy key](#deploy-key), and `chezmoi update` fetches a public repo.
+
+topgrade runs the same either way: its `gh` extensions step reports `SKIPPED`
+where `gh` is logged out.
+
+The new machine takes the role before the old one gives it up, so the keys can
+be copied from one to the other.
+
+**When rama takes the role:**
+
+1. Give it the key of each other machine:
+   [Connect from rama to another machine](#connect-from-rama-to-another-machine).
+2. In a terminal at rama's desktop, run `gh auth login`. The login goes into
+   the desktop keyring, which an ssh session can read only while james is
+   logged in at the desktop.
+
+**When rama gives the role up:**
+
+1. Take the other machines' keys away, as the same section says: `ssh-add -d`
+   if the agent holds it, then delete the file. The deploy key is not one of
+   them and stays: `record.sh` pushes with it.
+2. Run `gh auth logout`, at the desktop or in an ssh session while james is
+   logged in there.
+
+**Then say where the role went.** Each of the three READMEs names the primary
+development machine, in this section and wherever it says "which is
+Neuromancer": change those. Then update the 1Password secure note "Lost or
+stolen machine, and drive disposal", which lists what each machine holds.
+
 ### Open a port
 
 Add a line to `ufw-rules.txt`, then `chezmoi apply`. A line is the arguments to
@@ -598,9 +646,12 @@ ssh-keygen -t ed25519 -N "" -C "rama deploy key for ubuntu-dev-config" \
   -f ~/.ssh/id_ed25519_ubuntu_dev_config_deploy
 ```
 
-Register its public half with write access. This needs `gh` logged in, so run
-it in a terminal at rama's desktop, or copy the `.pub` file to another machine
-and run it there:
+Register its public half with write access. This needs `gh` logged in, which
+rama is only while it is the
+[primary development machine](#change-the-primary-development-machine).
+Otherwise copy the `.pub` file to that machine and run it there. Every `gh`
+command in this section names the repo with `-R`, so it runs from any machine
+where `gh` is logged in:
 
 ```bash
 gh repo deploy-key add ~/.ssh/id_ed25519_ubuntu_dev_config_deploy.pub \
