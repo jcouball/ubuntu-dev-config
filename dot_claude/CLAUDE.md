@@ -42,6 +42,13 @@ machine's subsection that are about reaching it do not apply there.
   another. If `ssh <name>` is refused or asks for a password, say so
   and ask me. Never copy, move or create a private key, and never add
   a line to an `authorized_keys` file.
+- `gh` is logged in on the primary development machine, and on a Mac
+  that records certifications. `gh auth status` says whether the
+  session you are in has a login. An ssh session into a Mac or sophon
+  never has one, because it cannot read that machine's credential
+  store, so run `gh` where you are, with `-R <owner>/<repo>` for
+  another machine's repo. With no login, say so and ask me: logging
+  in is mine to do.
 - If a machine is unreachable, say so and ask me to run the command
   there. Never report a run that did not happen.
 - Each machine's setup is managed by chezmoi from the repo in the
