@@ -646,17 +646,29 @@ ssh-keygen -t ed25519 -N "" -C "rama deploy key for ubuntu-dev-config" \
   -f ~/.ssh/id_ed25519_ubuntu_dev_config_deploy
 ```
 
-Register its public half with write access. This needs `gh` logged in, which
-rama is only while it is the
-[primary development machine](#change-the-primary-development-machine).
-Otherwise copy the `.pub` file to that machine and run it there. Every `gh`
-command in this section names the repo with `-R`, so it runs from any machine
-where `gh` is logged in:
+Register its public half with write access, in a browser and not with `gh`.
+Print it, and copy the one line:
 
 ```bash
-gh repo deploy-key add ~/.ssh/id_ed25519_ubuntu_dev_config_deploy.pub \
-  -R jcouball/ubuntu-dev-config -w -t "rama: push certified tags"
+cat ~/.ssh/id_ed25519_ubuntu_dev_config_deploy.pub
 ```
+
+On GitHub, open this repo's
+[Settings, Deploy keys](https://github.com/jcouball/ubuntu-dev-config/settings/keys)
+and choose **Add deploy key**. Give it the title `rama: push certified tags`,
+paste the line, tick **Allow write access**, and add it.
+
+**Why not `gh repo deploy-key add`.** GitHub deletes a deploy key along with
+the token that made it: "If the deploy key is created with an OAuth app token,
+revoking the token will also delete the deploy key"
+([REST API, deploy keys](https://docs.github.com/en/rest/deploy-keys/deploy-keys)).
+`gh`'s login is such a token. This key and sophon's were first registered with
+`gh`, and both were found missing on 2026-12-02, the day after every `gh`
+token of the account was revoked. sophon's `record.ps1` stopped at its push
+check with `Permission denied (publickey)`. A key added in the browser belongs
+to no token. Listing and deleting keys with `gh` is safe, and each `gh`
+command in this section names the repo with `-R`, so it runs from any machine
+where `gh` is logged in.
 
 Add GitHub's host keys. They come from GitHub's API over https, so they are not
 taken on trust from the first ssh connection:
@@ -686,6 +698,27 @@ GIT_TERMINAL_PROMPT=0 git push --dry-run origin HEAD:refs/tags/certified/push-ch
 ```
 
 It prints ` * [new tag]         HEAD -> certified/push-check`.
+
+If it prints `Permission denied (publickey)` instead, GitHub refused what ssh
+offered. That has two ends, and the message is the same for both:
+
+- **The key file on rama.** `core.sshCommand` names it. ssh says on the lines
+  above when it could not use the file: `Identity file ... not accessible`
+  when it is not there, and `UNPROTECTED PRIVATE KEY FILE` when others can
+  read it, which `chmod 600` mends. When neither is printed, check that it is
+  still the key GitHub has:
+  `ssh-keygen -y -f ~/.ssh/id_ed25519_ubuntu_dev_config_deploy` prints its
+  public half.
+- **The key on GitHub.** Settings, Deploy keys has to list that public half,
+  with write access.
+  `gh repo deploy-key list -R jcouball/ubuntu-dev-config` shows the same,
+  where `gh` is logged in. This is the end that was missing on 2026-12-02.
+
+`record.sh` can stop with the same message, for the same two reasons. It does
+not run this check. After it has read the run's result and checked the commit,
+the trees and the chezmoi source, and before `verify.sh` on rama, it tries the
+push it is about to make, as a dry run: the new tag, and `stable` with it when
+`stable` is to move.
 
 `~/.ssh/config` is managed by chezmoi and is not involved: the key is named in
 `core.sshCommand`, not in a `Host` block.
