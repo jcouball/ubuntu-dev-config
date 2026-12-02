@@ -9,7 +9,10 @@
 #   render      every *.tmpl, with `chezmoi execute-template`, once for each
 #               name in NAMES below
 #   bash -n     every shell script, the rendered ones included: *.sh, and a
-#               file whose first line names sh or bash
+#               file whose first line names sh or bash. Also bash's own
+#               startup files, which have neither: dot_bashrc and the like.
+#   zsh -n      every zsh file: *.zsh, a file whose first line names zsh, and
+#               zsh's own startup files, dot_zshrc and the like
 #   lint        the same files, with shellcheck. Every finding fails, notes
 #               included. An exception is a `# shellcheck` comment beside
 #               the line. (No comment line here begins with the tool's name:
@@ -21,18 +24,18 @@
 # temporary directory, which it removes. Rendering reads the machine it runs
 # on: a template may call a program, as .chezmoi.toml.tmpl calls `hostname`.
 #
-# WHAT IT DOES NOT FIND. Anything that is only wrong when it runs. The zsh
-# files (dot_zshrc and the like) and the bash files with no first line to tell
-# them by (dot_bashrc and the like) are not looked at: bash -n and shellcheck
-# do not read zsh, and the check goes by a file's name and first line and
-# nothing else. Testing the change, and the certification, are what find the
-# rest. "Static check" in the README says more.
+# WHAT IT DOES NOT FIND. Anything that is only wrong when it runs. And in a
+# zsh file or a startup file, anything but a syntax error: those get zsh -n or
+# bash -n and no lint, because shellcheck does not read zsh and a startup file
+# has no first line to tell it which shell to lint for. Testing the change,
+# and the certification, are what find the rest. "Static check" in the README
+# says more.
 #
 # GitHub Actions runs this on every pull request
-# (.github/workflows/continuous_integration.yml). It needs three tools on the
-# PATH, git, chezmoi and shellcheck, and stops if one is missing: a step that
-# is left out where its tool is not installed lets a local run pass that the
-# pull request's run then fails.
+# (.github/workflows/continuous_integration.yml). It needs four tools on the
+# PATH, git, chezmoi, shellcheck and zsh, and stops if one is missing: a step
+# that is left out where its tool is not installed lets a local run pass that
+# the pull request's run then fails.
 #
 # Each file prints "ok" or "FAIL". The exit code is 1 if anything failed.
 #
@@ -69,7 +72,7 @@ fail() {
   fi
 }
 
-for tool in git chezmoi shellcheck; do
+for tool in git chezmoi shellcheck zsh; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "FAIL  $tool is not on the PATH."
     exit 1
@@ -197,6 +200,44 @@ while [ "$index" -lt "${#check_paths[@]}" ]; do
     ok shellcheck "$name"
   else
     fail shellcheck "$name" "$said"
+  fi
+done
+
+# --- zsh -n, and bash -n on bash's startup files ------------------------------------
+# A shell's own startup files have no first line and no ending to tell them
+# by, so they are told by name. A name in a chezmoi source can carry
+# attributes ahead of dot_, as empty_dot_zlogin does.
+zsh_startup_name='(^|_)dot_(zshrc|zprofile|zshenv|zlogin|zlogout)$'
+bash_startup_name='(^|_)dot_(bashrc|bash_profile|bash_login|bash_logout|profile)$'
+first_line_names_zsh='^#!.*[/[:space:]]zsh([[:space:]]|$)'
+
+is_zsh_file() {
+  local base first=''
+  base="$(basename "$1")"
+  case "$base" in *.zsh) return 0 ;; esac
+  [[ "$base" =~ $zsh_startup_name ]] && return 0
+  IFS= read -r first <"$1" 2>/dev/null || true
+  [[ "$first" =~ $first_line_names_zsh ]]
+}
+
+index=0
+while [ "$index" -lt "${#check_paths[@]}" ]; do
+  path="${check_paths[$index]}"
+  name="${check_names[$index]}"
+  index=$((index + 1))
+  if is_zsh_file "$path"; then
+    step='zsh -n'
+    said="$(zsh -n "$path" 2>&1)" && said_ok=1 || said_ok=0
+  elif [[ "$(basename "$path")" =~ $bash_startup_name ]]; then
+    step='bash -n'
+    said="$(bash -n "$path" 2>&1)" && said_ok=1 || said_ok=0
+  else
+    continue
+  fi
+  if [ "$said_ok" -eq 1 ]; then
+    ok "$step" "$name"
+  else
+    fail "$step" "$name" "$said"
   fi
 done
 
