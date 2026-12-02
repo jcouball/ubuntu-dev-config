@@ -47,5 +47,15 @@ jobs:
           "$tools/chezmoi" --version
           "$tools/shellcheck" --version
 
+      # zsh, for `zsh -n` on the zsh files. rama has it from apt-packages.txt.
+      - name: Install zsh if the runner has none
+        run: |
+          set -euo pipefail
+          if ! command -v zsh >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq zsh
+          fi
+          zsh --version
+
       - name: Static check
         run: ./.github/static-check.sh

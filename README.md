@@ -926,10 +926,15 @@ an Ubuntu runner: the `main` ruleset requires the job named "Static check". It
 reads the repository and applies nothing, and it knows nothing about what any
 script does.
 
+The branch also has to be up to date with `main`. When `main` has moved since
+the check ran, GitHub asks for the branch to be updated, and the check runs
+again on the result.
+
 | Step | What it looks at | What fails it |
 | --- | --- | --- |
 | render | every `*.tmpl`, with `chezmoi execute-template`, with the host name `rama` | a template that does not render |
-| bash -n | every shell script, the rendered ones included: `*.sh`, and a file whose first line names `sh` or `bash` | a syntax error |
+| bash -n | every shell script, the rendered ones included: `*.sh`, and a file whose first line names `sh` or `bash`; and bash's startup files, `dot_bashrc` and the like | a syntax error |
+| zsh -n | every zsh file: `*.zsh`, a file whose first line names `zsh`, and zsh's startup files, `dot_zshrc` and the like | a syntax error |
 | shellcheck | the same files | any finding, notes included |
 | validate | every `*.toml`, `*.json`, `*.yml` and `*.yaml`, the rendered ones included, by having chezmoi read it | a file that does not parse |
 
@@ -939,9 +944,9 @@ Run it on rama before pushing, from the checkout being changed:
 ./.github/static-check.sh
 ```
 
-It needs git, chezmoi and shellcheck on the `PATH` and stops if one is
+It needs git, chezmoi, shellcheck and zsh on the `PATH` and stops if one is
 missing, so that a local run and the pull request's run check the same things.
-rama has shellcheck from `apt-packages.txt`. Rendering reads the machine it
+rama has shellcheck and zsh from `apt-packages.txt`. Rendering reads the machine it
 runs on: a template may call a program, as `.chezmoi.toml.tmpl` calls
 `hostname`.
 
@@ -960,11 +965,9 @@ reaches `stable`, and a change that passes here needs it exactly as before.
 **It does not replace testing the change either.** What it cannot find:
 
 - **Anything that is only wrong when it runs.**
-- **A mistake in a zsh file,** `dot_zshrc` and the like. Neither `bash -n` nor
-  shellcheck reads zsh.
-- **A mistake in a bash file with no first line to tell it by,** `dot_bashrc`
-  and the like. The check goes by a file's name and first line and nothing
-  else.
+- **Anything but a syntax error in a zsh file or a startup file.** Those get
+  `zsh -n` or `bash -n` and no lint: shellcheck does not read zsh, and a
+  startup file has no first line to say which shell to lint it for.
 
 **The pieces.** `.github/static-check.sh` is the check.
 `.github/workflows/continuous_integration.yml` gets the newest release of

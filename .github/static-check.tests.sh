@@ -80,9 +80,30 @@ with_file 'a shell script told by its first line is checked' \
   'broken-hook' '#!/bin/sh\nif then\n' \
   1 '^FAIL +bash -n +broken-hook'
 
-with_file 'a zsh script is not taken for a shell script the check reads' \
-  'not-read.zsh-script' '#!/bin/zsh\nif then\n' \
-  0 '(^| )0 failed'
+with_file 'a zsh script told by its first line is checked with zsh, not bash' \
+  'broken-zsh-script' '#!/bin/zsh\nif then\n' \
+  1 '^FAIL +zsh -n +broken-zsh-script'
+
+# shellcheck disable=SC2016  # ${(U)HOME:t} is the file's content, and zsh's to expand.
+with_file 'a zsh script that only zsh can read passes' \
+  'zsh-only-script' '#!/bin/zsh\nprint -r -- ${(U)HOME:t}\n' \
+  0 '^ok +zsh -n +zsh-only-script'
+
+with_file 'a zsh startup file with a syntax error fails' \
+  'dot_zlogout' 'if then\n' \
+  1 '^FAIL +zsh -n +dot_zlogout'
+
+with_file 'a file ending in .zsh with a syntax error fails' \
+  'broken.zsh' 'if then\n' \
+  1 '^FAIL +zsh -n +broken\.zsh'
+
+with_file 'a bash startup file with a syntax error fails' \
+  'dot_bash_logout' 'if then\n' \
+  1 '^FAIL +bash -n +dot_bash_logout'
+
+with_file 'a startup file with attributes ahead of its name is still told by it' \
+  'private_dot_zlogout' 'if then\n' \
+  1 '^FAIL +zsh -n +private_dot_zlogout'
 
 with_file 'a syntax error in a rendered template fails' \
   '.chezmoiscripts/run_once_98_rendered.sh.tmpl' '{{ "if then" }}\n' \
