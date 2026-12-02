@@ -8,6 +8,10 @@ A pull request does not need a certification run to merge. It needs review and
 evidence that the change itself works: a script run against stand-ins, a test
 of the logic. Say in the pull request what was done.
 
+A pull request also has to pass the static check that GitHub Actions runs.
+It shows that the files are well formed, and the evidence above is still what
+shows that the change works. "Static check" in the README says what it covers.
+
 Certification comes after the merge. `main` is certified when there is
 something on it that a rebuild should get, and one run can cover several
 merged changes. "Certify the rebuild" in the README says what needs a run

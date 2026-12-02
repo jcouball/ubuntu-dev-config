@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+#
+# Tests of the static check, .github/static-check.sh: that it passes on this
+# checkout as it is, and that each kind of mistake it is there to find makes it
+# fail and name the file.
+#
+#   ./.github/static-check.tests.sh
+#
+# It clones this checkout into a temporary folder, so what is checked is what
+# is committed. Each case adds one file to the clone, runs the clone's own
+# check, and takes the file away again. Nothing outside the temporary folder
+# is written. Rendering reads this machine, as the check itself says.
+#
+# Each case prints "ok" or "FAIL". The exit code is 1 if any case failed.
+#
+# The one argument: the checkout to clone. Left out: the one this file is in.
+
+set -u
+set -o pipefail
+
+repository="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+failures=0
+work="$(mktemp -d "${TMPDIR:-/tmp}/static-check-tests.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+clone="$work/src"
+
+# expect <name> <exit code> <a pattern one line of the output has to match>
+# Reads $code and $output, which the caller has just set.
+expect() {
+  local problems=''
+  [ "$code" -eq "$2" ] || problems="exit code $code, expected $2"
+  if [ -n "$3" ] && ! grep -Eq -- "$3" <<<"$output"; then
+    problems="${problems:+$problems; }no line matching: $3"
+  fi
+  if [ -z "$problems" ]; then
+    echo "ok    $1"
+  else
+    failures=$((failures + 1))
+    echo "FAIL  $1"
+    echo "        $problems"
+    grep -E '^(FAIL|          )|failed' <<<"$output" | sed 's/^/        | /'
+  fi
+}
+
+run_check() {
+  output="$("$clone/.github/static-check.sh" 2>&1)"
+  code=$?
+}
+
+# with_file <name> <file> <content> <exit code> <pattern>
+with_file() {
+  printf '%b' "$3" >"$clone/$2"
+  run_check
+  rm -f "$clone/$2"
+  expect "$1" "$4" "$5"
+}
+
+git -c advice.detachedHead=false clone -q "$repository" "$clone" || {
+  echo "FAIL  git clone of $repository failed."
+  exit 1
+}
+
+run_check
+expect 'the checkout as it is passes' 0 '(^| )0 failed'
+
+with_file 'a template that does not render fails' \
+  'broken-template.txt.tmpl' '{{ if }}' \
+  1 '^FAIL +render +broken-template\.txt\.tmpl'
+
+with_file 'a template that reads data that is not there fails' \
+  'broken-data.txt.tmpl' '{{ .noSuchKey.noSuchValue }}' \
+  1 '^FAIL +render +broken-data\.txt\.tmpl'
+
+with_file 'a shell syntax error fails' \
+  'broken.sh' 'if then\n' \
+  1 '^FAIL +bash -n +broken\.sh'
+
+with_file 'a shell script told by its first line is checked' \
+  'broken-hook' '#!/bin/sh\nif then\n' \
+  1 '^FAIL +bash -n +broken-hook'
+
+with_file 'a zsh script is not taken for a shell script the check reads' \
+  'not-read.zsh-script' '#!/bin/zsh\nif then\n' \
+  0 '(^| )0 failed'
+
+with_file 'a syntax error in a rendered template fails' \
+  '.chezmoiscripts/run_once_98_rendered.sh.tmpl' '{{ "if then" }}\n' \
+  1 '^FAIL +bash -n +\.chezmoiscripts/run_once_98_rendered\.sh\.tmpl \(rendered'
+
+# shellcheck disable=SC2016  # $1 is the file's content, not this script's.
+with_file 'a shellcheck note fails' \
+  'noted.sh' '#!/bin/sh\necho $1\n' \
+  1 '^FAIL +shellcheck +noted\.sh'
+
+# shellcheck disable=SC2016  # $1 is the file's content, not this script's.
+with_file 'a shellcheck note in a rendered template fails' \
+  '.chezmoiscripts/run_once_98_noted.sh.tmpl' '#!/bin/sh\necho {{ "$1" }}\n' \
+  1 '^FAIL +shellcheck +\.chezmoiscripts/run_once_98_noted\.sh\.tmpl \(rendered'
+
+with_file 'a JSON file that does not parse fails' \
+  'broken.json' '{ "a": }' \
+  1 '^FAIL +validate +broken\.json'
+
+with_file 'a TOML file that does not parse fails' \
+  'broken.toml' 'a = \n' \
+  1 '^FAIL +validate +broken\.toml'
+
+with_file 'a YAML file that does not parse fails' \
+  'broken.yml' 'a: [1, 2\n' \
+  1 '^FAIL +validate +broken\.yml'
+
+with_file 'a rendered TOML file that does not parse fails' \
+  'broken-rendered.toml.tmpl' '{{ "a = " }}' \
+  1 '^FAIL +validate +broken-rendered\.toml\.tmpl \(rendered'
+
+# The config template, on a machine that is already set up under another
+# name, where chezmoi has a host name of its own to offer. A stand-in config
+# gives it one, and one line is added to the template that is not TOML when
+# the name is rama.
+mkdir -p "$work/config/chezmoi"
+printf '[data]\n    hostName = "elsewhere"\n' >"$work/config/chezmoi/chezmoi.toml"
+# shellcheck disable=SC2016  # $hostName is the template's variable.
+printf '%s\n' '{{ if eq $hostName "rama" }}broken = {{ end }}' >>"$clone/.chezmoi.toml.tmpl"
+output="$(XDG_CONFIG_HOME="$work/config" "$clone/.github/static-check.sh" 2>&1)"
+code=$?
+git -C "$clone" checkout -q -- .chezmoi.toml.tmpl
+expect 'the config template is rendered as rama, whatever this machine is called' \
+  1 '^FAIL +validate +\.chezmoi\.toml\.tmpl \(rendered\)'
+
+# A name with a letter outside ASCII, which git prints in quotes unless it is
+# asked not to. \303\251 is the two bytes of an e with an acute accent.
+accented="$(printf 'broken-\303\251')"
+with_file 'a shell script with a letter outside ASCII in its name is checked' \
+  "$accented.sh" 'if then\n' \
+  1 "^FAIL +bash -n +$accented\\.sh"
+
+with_file 'a template with such a name is rendered' \
+  "$accented.txt.tmpl" '{{ if }}' \
+  1 "^FAIL +render +$accented\\.txt\\.tmpl"
+
+with_file 'a TOML file with such a name is read' \
+  "$accented.toml" 'a = \n' \
+  1 "^FAIL +validate +$accented\\.toml"
+
+with_file 'a file with a space in its name is checked' \
+  'has space.sh' 'if then\n' \
+  1 '^FAIL +bash -n +has space\.sh'
+
+# A backtick is a letter a file's name may have, and the one that ends a raw
+# string in a template.
+with_file 'a JSON file with a backtick in its name, and nothing wrong in it, passes' \
+  'valid`name.json' '{ "a": 1 }\n' \
+  0 '^ok +validate +valid`name\.json'
+
+with_file 'a JSON file with a backtick in its name that does not parse fails' \
+  'broken`name.json' '{ "a": }' \
+  1 '^FAIL +validate +broken`name\.json'
+
+# The same letter in the name of the folder the checkout is in. The check as
+# a whole does not pass there, and should not: script 13's template writes the
+# folder's name into a shell script between double quotes, where a backtick
+# starts a command. Only the data files are looked at here.
+mkdir "$work/odd\`folder"
+git -c advice.detachedHead=false clone -q "$repository" "$work/odd\`folder/src"
+output="$("$work/odd\`folder/src/.github/static-check.sh" 2>&1)"
+if grep -Eq '^FAIL +validate ' <<<"$output"; then code=1; else code=0; fi
+expect 'in a folder with a backtick in its name, the data files are still read' \
+  0 '^ok +validate +\.chezmoiexternal\.toml'
+
+# A tracked file deleted and not staged is still in git's list. It is left
+# out, and is not a failure.
+rm -f "$clone/certification/verify.sh"
+run_check
+git -C "$clone" checkout -q -- certification/verify.sh
+if grep -q 'certification/verify\.sh' <<<"$output"; then
+  code=99
+fi
+expect 'a tracked file that was deleted and not staged is left out' 0 '(^| )0 failed'
+
+echo
+if [ "$failures" -gt 0 ]; then
+  echo "$failures failed"
+  exit 1
+fi
+echo 'all passed'

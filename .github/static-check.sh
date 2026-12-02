@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+#
+# The static check: what can be said about this repository without applying it.
+#
+#   ./.github/static-check.sh
+#
+# It knows nothing about what any script does. It finds every file by its name:
+#
+#   render      every *.tmpl, with `chezmoi execute-template`, once for each
+#               name in NAMES below
+#   bash -n     every shell script, the rendered ones included: *.sh, and a
+#               file whose first line names sh or bash
+#   lint        the same files, with shellcheck. Every finding fails, notes
+#               included. An exception is a `# shellcheck` comment beside
+#               the line. (No comment line here begins with the tool's name:
+#               the tool would read it as one of those comments.)
+#   validate    every *.toml, *.json, *.yml and *.yaml, the rendered ones
+#               included, by having chezmoi read it
+#
+# It applies nothing and changes nothing outside a folder of its own under the
+# temporary directory, which it removes. Rendering reads the machine it runs
+# on: a template may call a program, as .chezmoi.toml.tmpl calls `hostname`.
+#
+# WHAT IT DOES NOT FIND. Anything that is only wrong when it runs. The zsh
+# files (dot_zshrc and the like) and the bash files with no first line to tell
+# them by (dot_bashrc and the like) are not looked at: bash -n and shellcheck
+# do not read zsh, and the check goes by a file's name and first line and
+# nothing else. Testing the change, and the certification, are what find the
+# rest. "Static check" in the README says more.
+#
+# GitHub Actions runs this on every pull request
+# (.github/workflows/continuous_integration.yml). It needs three tools on the
+# PATH, git, chezmoi and shellcheck, and stops if one is missing: a step that
+# is left out where its tool is not installed lets a local run pass that the
+# pull request's run then fails.
+#
+# Each file prints "ok" or "FAIL". The exit code is 1 if anything failed.
+#
+# The one argument, for the tests: the repository to check. Left out: the one
+# this script is in.
+
+set -u
+set -o pipefail
+
+# What the templates need to render with no machine behind them. The config
+# template asks one question, by PROMPT, and the other templates read the
+# answer as DATA_KEY. Every template is rendered once for each of NAMES.
+PROMPT='Host name'
+DATA_KEY='hostName'
+NAMES=(rama)
+
+root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+root="$(cd "$root" && pwd)"
+
+passed=0
+failed=0
+
+ok() {
+  passed=$((passed + 1))
+  printf 'ok    %-10s %s\n' "$1" "$2"
+}
+
+# fail <step> <what> <why, which may be several lines>
+fail() {
+  failed=$((failed + 1))
+  printf 'FAIL  %-10s %s\n' "$1" "$2"
+  if [ -n "${3:-}" ]; then
+    printf '%s\n' "$3" | sed '/^[[:space:]]*$/d; s/^/          /'
+  fi
+}
+
+for tool in git chezmoi shellcheck; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "FAIL  $tool is not on the PATH."
+    exit 1
+  fi
+done
+# Being on the PATH is not enough: a shim for a tool can be there with no
+# version of the tool behind it.
+if ! shellcheck_says="$(shellcheck --version 2>&1)"; then
+  echo "FAIL  shellcheck is at $(command -v shellcheck) and does not run:"
+  printf '%s\n' "$shellcheck_says"
+  exit 1
+fi
+
+# Every file git knows of or would add: tracked, and new but not ignored. -z
+# gives the names as they are, separated by NUL. Without it git prints a name
+# that has a letter outside ASCII in quotes, with the letter as octal escapes,
+# and that is not a path.
+if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+  echo "FAIL  $root is not in a git repository."
+  exit 1
+fi
+files=()
+while IFS= read -r -d '' file; do
+  files+=("$file")
+done < <(git -C "$root" ls-files -z --cached --others --exclude-standard)
+if [ "${#files[@]}" -eq 0 ]; then
+  echo "FAIL  git lists no files in $root."
+  exit 1
+fi
+
+# A tracked file that has been deleted and not yet staged is still listed.
+deleted=()
+while IFS= read -r -d '' file; do
+  deleted+=("$file")
+done < <(git -C "$root" ls-files -z --deleted)
+
+is_deleted() {
+  local name
+  for name in ${deleted[@]+"${deleted[@]}"}; do
+    [ "$name" = "$1" ] && return 0
+  done
+  return 1
+}
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/static-check.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+# What each later step looks at: the path to read, and the name to print.
+check_paths=()
+check_names=()
+templates=()
+
+for file in "${files[@]}"; do
+  if [ ! -f "$root/$file" ]; then
+    # Any other listed file that is not there fails: a file that could not be
+    # found was not checked.
+    is_deleted "$file" || fail find "$file" 'git lists this file and it is not there, so nothing in it was checked.'
+    continue
+  fi
+  case "$file" in
+    *.tmpl) templates+=("$file") ;;
+    *)
+      check_paths+=("$root/$file")
+      check_names+=("$file")
+      ;;
+  esac
+done
+
+# --- render -------------------------------------------------------------------
+number=0
+for name in "${NAMES[@]}"; do
+  if [ "${#NAMES[@]}" -eq 1 ]; then as='rendered'; else as="rendered as $name"; fi
+  for file in ${templates[@]+"${templates[@]}"}; do
+    number=$((number + 1))
+    # A folder for each, so that two templates with one file name do not meet,
+    # and the rendered file keeps the name its kind is told by.
+    folder="$work/rendered-$number"
+    mkdir "$folder"
+    leaf="$(basename "$file")"
+    out="$folder/${leaf%.tmpl}"
+    # The name goes in as data for every template. On a machine that is
+    # already set up chezmoi has a name of its own, and the data is what
+    # replaces it.
+    answer=(--override-data "{\"$DATA_KEY\":\"$name\"}")
+    if [ "$file" = .chezmoi.toml.tmpl ]; then
+      # The config template is rendered as `chezmoi init` renders it, with
+      # the question answered as well, for a machine with no name yet. The
+      # key is the prompt's text.
+      answer+=(--init --promptString "$PROMPT=$name")
+    fi
+    if ! said="$(chezmoi execute-template --source "$root" "${answer[@]}" \
+                   --file "$root/$file" --output "$out" 2>&1)" || [ ! -f "$out" ]; then
+      fail render "$file ($as)" "$said"
+      continue
+    fi
+    ok render "$file ($as)"
+    check_paths+=("$out")
+    check_names+=("$file ($as)")
+  done
+done
+
+# --- bash -n and shellcheck -----------------------------------------------------
+first_line_names_a_shell='^#!.*[/[:space:]](ba)?sh([[:space:]]|$)'
+is_shell_script() {
+  case "$1" in *.sh) return 0 ;; esac
+  local first=''
+  IFS= read -r first <"$1" 2>/dev/null || true
+  [[ "$first" =~ $first_line_names_a_shell ]]
+}
+
+index=0
+while [ "$index" -lt "${#check_paths[@]}" ]; do
+  path="${check_paths[$index]}"
+  name="${check_names[$index]}"
+  index=$((index + 1))
+  is_shell_script "$path" || continue
+
+  if said="$(bash -n "$path" 2>&1)"; then
+    ok 'bash -n' "$name"
+  else
+    fail 'bash -n' "$name" "$said"
+  fi
+
+  if said="$(shellcheck --format=gcc "$path" 2>&1)" && [ -z "$said" ]; then
+    ok shellcheck "$name"
+  else
+    fail shellcheck "$name" "$said"
+  fi
+done
+
+# --- validate -------------------------------------------------------------------
+# chezmoi reads the file's text with the function for its kind. The text goes
+# in on standard input and not as a path written into the template: a path
+# would have to be quoted there, and a backtick in a name ends a raw string.
+index=0
+while [ "$index" -lt "${#check_paths[@]}" ]; do
+  path="${check_paths[$index]}"
+  name="${check_names[$index]}"
+  index=$((index + 1))
+  case "$path" in
+    *.toml) reader=fromToml ;;
+    *.json) reader=fromJson ;;
+    *.yml | *.yaml) reader=fromYaml ;;
+    *) continue ;;
+  esac
+  if said="$(chezmoi execute-template --source "$root" --with-stdin \
+               "{{ .chezmoi.stdin | $reader | toJson }}" <"$path" 2>&1 >/dev/null)"; then
+    ok validate "$name"
+  else
+    fail validate "$name" "$said"
+  fi
+done
+
+echo
+echo "$passed ok, $failed failed"
+[ "$failed" -eq 0 ]
