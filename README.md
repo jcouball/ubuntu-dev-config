@@ -886,6 +886,61 @@ day.
 release, supported for nine months, until about July 2027. Before then, move
 to 27.04 with `sudo do-release-upgrade`, run by hand.
 
+## Static check
+
+Every pull request to `main` has to pass a check that GitHub Actions runs on
+an Ubuntu runner: the `main` ruleset requires the job named "Static check". It
+reads the repository and applies nothing, and it knows nothing about what any
+script does.
+
+| Step | What it looks at | What fails it |
+| --- | --- | --- |
+| render | every `*.tmpl`, with `chezmoi execute-template`, with the host name `rama` | a template that does not render |
+| bash -n | every shell script, the rendered ones included: `*.sh`, and a file whose first line names `sh` or `bash` | a syntax error |
+| shellcheck | the same files | any finding, notes included |
+| validate | every `*.toml`, `*.json`, `*.yml` and `*.yaml`, the rendered ones included, by having chezmoi read it | a file that does not parse |
+
+Run it on rama before pushing, from the checkout being changed:
+
+```bash
+./.github/static-check.sh
+```
+
+It needs git, chezmoi and shellcheck on the `PATH` and stops if one is
+missing, so that a local run and the pull request's run check the same things.
+rama has shellcheck from `apt-packages.txt`. Rendering reads the machine it
+runs on: a template may call a program, as `.chezmoi.toml.tmpl` calls
+`hostname`.
+
+The two runs can still differ in one way. rama's shellcheck is the one Ubuntu
+packages, and the runner installs the newest release. When a new release adds
+a finding, the pull request's run fails first.
+
+An exception to a shellcheck finding is a `# shellcheck` comment beside the
+line, with its reason, as `certification/record.sh` has.
+
+**It does not replace the certification.** A passing check says the files are
+well formed. It does not say a rebuild works: it applies nothing.
+[Certify the rebuild](#certify-the-rebuild) says what needs a run before it
+reaches `stable`, and a change that passes here needs it exactly as before.
+
+**It does not replace testing the change either.** What it cannot find:
+
+- **Anything that is only wrong when it runs.**
+- **A mistake in a zsh file,** `dot_zshrc` and the like. Neither `bash -n` nor
+  shellcheck reads zsh.
+- **A mistake in a bash file with no first line to tell it by,** `dot_bashrc`
+  and the like. The check goes by a file's name and first line and nothing
+  else.
+
+**The pieces.** `.github/static-check.sh` is the check.
+`.github/workflows/continuous_integration.yml` gets the newest release of
+chezmoi and of shellcheck and runs it, on pull requests to `main` and by hand
+(`gh workflow run "Continuous Integration" --ref <branch>`).
+`.github/static-check.tests.sh` shows that each kind of mistake above makes
+the check fail. chezmoi does not apply a directory in the source whose name
+begins with a dot, so none of the three reaches rama's home directory.
+
 ## Certify the rebuild
 
 Certification has two scripts, as in mac-dev-config:
@@ -933,7 +988,8 @@ reads. That is a script under `.chezmoiscripts`, one of the package lists,
 A tightened check counts exactly as a changed script does, because the previous
 run passed a test that no longer exists.
 
-**What does not:** the README, `CLAUDE.md` and `record.sh`. A commit that
+**What does not:** the README, `CLAUDE.md`, `record.sh` and the files under
+`.github`. A commit that
 changes only those can sit on `main` until the next run takes it along.
 `certify.sh` is tested by the next run it makes.
 

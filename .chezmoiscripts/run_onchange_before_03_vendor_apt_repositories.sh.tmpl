@@ -118,6 +118,7 @@ add_repository typora \
 # Docker Engine, not Docker Desktop: Desktop runs the engine inside a virtual
 # machine, which Linux does not need. Docker names its suites after the Ubuntu
 # release and documents this key's fingerprint, so it is checked.
+# shellcheck source=/dev/null  # The machine's own file, which shellcheck has no copy of.
 UBUNTU_RELEASE="$(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")"
 add_repository docker \
   https://download.docker.com/linux/ubuntu/gpg docker.asc \

@@ -1,0 +1,51 @@
+# The check a pull request has to pass before it merges. "Static check" in the
+# README says what it covers, and that it does not replace the certification.
+#
+# The steps are in .github/static-check.sh, so the same check can be run on
+# rama before pushing. This file only gets the tools and runs it.
+#
+# The `main` ruleset names the job, "Static check", not the workflow. Another
+# job can be added here without touching the ruleset; renaming this one cannot.
+name: Continuous Integration
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-check:
+    name: Static check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The newest release of each. Put first on the PATH, ahead of whatever
+      # the runner image has.
+      - name: Install the newest chezmoi and shellcheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools"
+          gh release download --repo twpayne/chezmoi \
+            --pattern 'chezmoi_*_linux_amd64.tar.gz' --dir "$tools"
+          tar -xzf "$tools"/chezmoi_*_linux_amd64.tar.gz -C "$tools" chezmoi
+          gh release download --repo koalaman/shellcheck \
+            --pattern 'shellcheck-v*.linux.x86_64.tar.xz' --dir "$tools"
+          tar -xJf "$tools"/shellcheck-v*.linux.x86_64.tar.xz -C "$tools" \
+            --strip-components=1 --wildcards '*/shellcheck'
+          echo "$tools" >>"$GITHUB_PATH"
+          "$tools/chezmoi" --version
+          "$tools/shellcheck" --version
+
+      - name: Static check
+        run: ./.github/static-check.sh
