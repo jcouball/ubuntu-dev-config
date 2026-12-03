@@ -252,11 +252,11 @@ else
 fi
 
 # Script 01 adds the user to the kvm group. `id -nG <name>` reads the group
-# database, so this is true before the next login makes it take effect. udev
-# makes the group, so a machine without udev, such as a container, has none.
+# database, so this is true before the next login makes it take effect. The
+# udev package makes the group, and apt-packages.txt lists it.
 kvm_user="$(id -un)"
 if ! getent group kvm >/dev/null 2>&1; then
-  excluded "kvm group membership not verified" "there is no kvm group here: udev makes it, and udev is not installed"
+  bad "there is no kvm group" "the udev package makes it, and udev is in apt-packages.txt"
 elif has_line "$(id -nG "$kvm_user" | tr ' ' '\n')" kvm; then
   ok "$kvm_user is in the kvm group"
 else

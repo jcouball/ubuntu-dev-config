@@ -73,11 +73,14 @@ redis-server
 # KVM. qemu-utils has qemu-img, which makes the base image and each run's
 # clone of it. ovmf is the UEFI firmware the guest boots with. xorriso reads
 # files out of an ISO image, which an unattended install from the Ubuntu ISO
-# needs. Script 01 adds the user to the kvm group.
+# needs. Script 01 adds the user to the kvm group. udev is what makes that
+# group. An Ubuntu install has it already; a container does not until
+# something asks for it, and no QEMU package does.
 qemu-system-x86
 qemu-utils
 ovmf
 xorriso
+udev
 
 # Command-line tools
 btop
