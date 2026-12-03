@@ -52,9 +52,10 @@ section() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 # SKIP is not WARN, and the difference is the whole point.
 #
 # WARN means something unexpected: look at it. SKIP means the machine being
-# checked cannot have the thing at all: a container has no systemd, no udevd
-# and no desktop. It is reported on every run there, and there is nothing to be
-# done about it here.
+# checked cannot have the thing at all: the certification VM is never signed
+# in to Tailscale, and a machine without systemd has no firewall to check. It
+# is reported on every run there, and there is nothing to be done about it
+# here.
 #
 # Reporting those as warnings teaches you to skim past warnings. A warning you
 # are expected to ignore devalues every warning beside it.
@@ -679,14 +680,21 @@ else
     bad "tailscaled is not running" "sudo systemctl enable --now tailscaled"
   fi
 
-  # Signing in needs a person and a browser, so no rebuild does it. A machine
-  # with systemd is a real one, and a real one that is signed out has a step
-  # left to do.
+  # Signing in needs a person and a browser, so no rebuild does it. On a real
+  # machine that is a step left to do, and a FAIL. The certification VM is
+  # never signed in: it is told by its account, certuser, which is the account
+  # private_authorized_keys.tmpl goes by too and which rama does not have.
   ts_state="$(tailscale status --json 2>/dev/null \
                | sed -n 's/^[[:space:]]*"BackendState":[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
   case "$ts_state" in
     Running)    ok "Tailscale is signed in and running" ;;
-    NeedsLogin) bad "Tailscale is not signed in" "sudo tailscale up" ;;
+    NeedsLogin)
+      if [ "$(id -un)" = "certuser" ]; then
+        excluded "Tailscale signed in not verified" "the certification VM is never signed in: that takes a person and a browser"
+      else
+        bad "Tailscale is not signed in" "sudo tailscale up"
+      fi
+      ;;
     "")         bad "tailscaled does not answer 'tailscale status'" "systemctl status tailscaled" ;;
     *)          bad "Tailscale is in state '$ts_state', not Running" "sudo tailscale up" ;;
   esac
@@ -709,7 +717,8 @@ fi
 
 # Whether the rule is in force, shown by what it does: udev marks every ZFS
 # pool member UDISKS_IGNORE=1. That needs a running udevd and a pool member to
-# look at, which rama has and a container or an ext4 VM does not.
+# look at, which rama and the certification VM have and a machine with an
+# ext4 root does not.
 block_devices="$(lsblk -rno NAME,FSTYPE 2>/dev/null)"
 lsblk_exit=$?
 zfs_members="$(awk '$2 == "zfs_member" { print $1 }' <<<"$block_devices")"
