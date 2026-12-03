@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# Install the system packages listed in apt-packages.txt.
+# Install the system packages listed in apt-packages.txt, and add the user to
+# the kvm group, which QEMU from that list needs.
 #
 # The list is embedded below, so editing apt-packages.txt changes this script
 # and run_onchange_ re-runs it.
@@ -51,6 +52,20 @@ if [ -d /run/systemd/system ]; then
     echo ">> Enabling sshd..."
     sudo systemctl enable --now ssh
   fi
+fi
+
+# The kvm group lets its members open /dev/kvm, which QEMU needs to run a guest
+# at the machine's own speed. The desktop grants the device to whoever is
+# signed in there, and a command started over ssh gets it only through the
+# group. Membership takes effect at the next login. `id -nG <name>` reads the
+# group database, so a second apply before that login does not add it again.
+# udev makes the group, so there is none where udev is not installed, such as a
+# container.
+if ! getent group kvm >/dev/null; then
+  echo ">> Skipping the kvm group: there is none here."
+elif ! id -nG "$(id -un)" | tr ' ' '\n' | grep -qx kvm; then
+  echo ">> Adding $(id -un) to the kvm group..."
+  sudo usermod -aG kvm "$(id -un)"
 fi
 
 echo ">> apt packages installed."
