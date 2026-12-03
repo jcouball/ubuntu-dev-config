@@ -138,6 +138,26 @@ add_repository tailscale \
   "https://pkgs.tailscale.com/stable/ubuntu/$UBUNTU_RELEASE.noarmor.gpg" tailscale-archive-keyring.gpg \
   https://pkgs.tailscale.com/stable/ubuntu "$UBUNTU_RELEASE"
 
+# Rex, the terminal server that holds sessions on rama for clients on other
+# machines. Script 14 turns its server on.
+#
+# The Ubuntu archive has an unrelated package of the same name, the Perl tool
+# (R)?ex, with a higher version number, so left alone apt would install that
+# one. Two pin records make it this one. The first puts rex from this
+# repository above every other. The second stops any other rex from being
+# installed at all: Rex's install script says unattended-upgrades, which
+# installs from Ubuntu's own repositories only, otherwise replaces Rex with
+# (R)?ex as an upgrade. The records, the file they are in, and the names of
+# the repository file and the key are the ones that script uses, so running
+# it later would define nothing twice.
+add_repository rex \
+  https://pkgs.superlogical.com/rex/keys/rex-archive-keyring.gpg rex-archive-keyring.gpg \
+  https://pkgs.superlogical.com/rex/apt stable
+printf '%s\n' \
+  'Package: rex' 'Pin: origin pkgs.superlogical.com' 'Pin-Priority: 1001' '' \
+  'Package: rex' 'Pin: release *' 'Pin-Priority: -1' \
+  | sudo tee /etc/apt/preferences.d/rex >/dev/null
+
 packages=(
   code
   gh
@@ -152,6 +172,7 @@ packages=(
   docker-buildx-plugin
   docker-compose-plugin
   tailscale
+  rex
 )
 
 # Chrome, Slack, and the 1Password desktop app are published for amd64 only,

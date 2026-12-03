@@ -166,7 +166,7 @@ chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi 
 | What | Source | Declared in |
 | --- | --- | --- |
 | Compilers, libraries, services, zsh, sshd, and every tool Ubuntu carries | apt, Ubuntu archive | [apt-packages.txt](apt-packages.txt) |
-| VS Code, `gh`, the 1Password app and CLI, Claude Code, mise, Chrome, Slack, Warp, Typora, Docker Engine, Tailscale | apt, vendor repositories | script `before_03_vendor_apt_repositories` |
+| VS Code, `gh`, the 1Password app and CLI, Claude Code, mise, Chrome, Slack, Warp, Typora, Docker Engine, Tailscale, Rex | apt, vendor repositories | script `before_03_vendor_apt_repositories` |
 | Ruby, Node, Python, Go, Rust | mise | [dot_config/mise/config.toml](dot_config/mise/config.toml) |
 | Command-line tools with no apt package, including chezmoi and topgrade | mise | the same file |
 | VS Code extensions | `code --install-extension` | [vscode-extensions.txt](vscode-extensions.txt) |
@@ -191,6 +191,7 @@ chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi 
 | `typora` | Not in the archive |
 | `docker-ce` and its plugins | The archive has `docker.io`, Ubuntu's own build; Docker's repository has Docker's releases and the Compose and Buildx plugins |
 | `tailscale` | Not in the archive |
+| `rex` | The archive's `rex` is another program, the Perl tool (R)?ex |
 | `google-chrome-stable` | Not in the archive |
 | `slack-desktop` | Not in the archive |
 
@@ -201,13 +202,23 @@ releases with major regressions. To switch, change the URI and suite in script
 03 from `latest` to `stable`.
 
 The script checks the Claude Code and Docker signing keys against the
-fingerprints Anthropic and Docker document. The other nine keys are fetched
+fingerprints Anthropic and Docker document. The other ten keys are fetched
 over HTTPS from the vendor, as each vendor's own instructions do.
 
 The 1Password app, Chrome, and Slack are published for amd64 only, and amd64
 is the one architecture this repo configures and certifies. The first script of
 a rebuild, `before_00_set_host_name`, stops on any other, before anything is
 installed.
+
+**Rex shares its name with a package in the archive.** Ubuntu's `rex` is
+(R)?ex, a Perl automation tool, and its version number is the higher one, so
+apt would choose it. The script writes `/etc/apt/preferences.d/rex` with two
+records: `rex` from Rex's repository gets priority 1001, and any other `rex`
+gets -1, which means never. So (R)?ex cannot be installed on rama. The second
+record is there for `unattended-upgrades`, which installs from Ubuntu's
+repositories only and, by the account of Rex's own install script, would
+otherwise replace Rex with (R)?ex as an upgrade. The file is the one that
+script writes. See [Rex](#rex).
 
 **Docker is Docker Engine, not Docker Desktop.** Desktop runs the engine inside
 a virtual machine, which Linux does not need. The script adds the user to the
@@ -346,6 +357,55 @@ to rama's LAN address.
 `tailscale ping`.** From the Mac app, `tailscale ping` to a machine that has
 just restarted fails until some other connection is made to it:
 [dev-config#7](https://github.com/jcouball/dev-config/issues/7).
+
+### Rex
+
+[Rex](https://www.superlogical.com/rex/) is a terminal with a server behind
+it. The server holds the sessions, so a terminal opened on rama from another
+machine keeps running when that machine disconnects or sleeps, and can be
+picked up again later. rama has the server only: there is no Linux client
+yet.
+
+**Clients connect over ssh, and nothing else.** A client runs
+`rex -S ssh://rama ...`, which logs in with the key and `Host` block the
+client already has and runs `rex` here. The server listens on a socket in the
+account's runtime directory and on no network port, so it needs no firewall
+rule, and what limits an ssh login limits this.
+
+**Script 03 installs the package and script 14 turns the server on.** The
+package ships a personal server as two systemd user units, `rex.socket` and
+`rex.service`, and enables neither. Script 14 enables `rex.socket`, so the
+first connection starts the server, and turns on lingering for the account.
+It does not run `rex server install`, which can write its own copies of the
+units to `~/.config/systemd/user`: a copy there is used instead of the
+package's and does not change when the package does. Script 14 stops if it
+finds one.
+
+**Lingering keeps the account's services running with nobody logged in.**
+Without it systemd stops the server, and every program in its terminals, a few
+seconds after the last login session ends. With it the socket is there from
+boot. It applies to the account's other user services as well, not only Rex.
+
+**The package installs more than is used.** It also brings a `rex` system
+account, system units for a shared server and a login server, a PAM file for
+the login server, `/etc/ssh/ssh_config.d/50-rex.conf`, and two terminfo
+entries. The system units stay off, and `verify.sh` fails if one is on. The
+ssh file applies to every account's outgoing ssh: it sets `TERM` to
+`xterm-256color` for a connection made from a Rex terminal to a host that
+does not know Rex's terminal type.
+
+**An upgrade does not restart the server.** topgrade upgrades the package
+with the rest of apt's. A server that is running keeps the version it started
+with, because a restart ends every session. Restart it when nothing in it
+matters:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user restart rex.service
+```
+
+`rex server stop` does not last here: with the socket enabled, the next
+connection starts the server again. `journalctl --user -u rex` has its log.
 
 ### Set up a client
 
@@ -804,7 +864,7 @@ this repo is public.
 
 ## Scripts
 
-chezmoi runs these in order during `chezmoi apply`. All but the last are
+chezmoi runs these in order during `chezmoi apply`. All but script 13 are
 `run_onchange_`: each runs again only when its rendered content changes.
 Script 13 is `run_`, and runs on every apply.
 
@@ -813,7 +873,7 @@ Script 13 is `run_`, and runs on every apply.
 | `before_00_set_host_name` | Stops on a machine that is not amd64; `hostnamectl set-hostname`, and fixes `/etc/hosts` | the host name answer changes |
 | `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running; adds the user to the `kvm` group | `apt-packages.txt` changes |
 | `before_02_set_login_shell` | Makes zsh the login shell | the script changes |
-| `before_03_vendor_apt_repositories` | Registers eleven vendor apt repositories and installs their packages; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
+| `before_03_vendor_apt_repositories` | Registers twelve vendor apt repositories and installs their packages; pins `rex` to Rex's repository; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
 | `after_04_mise_install` | `mise install`, then verifies nothing declared is missing | the mise config changes |
 | `after_05_vscode_extensions` | Installs the missing extensions from `vscode-extensions.txt`, trying a failed install up to three times | `vscode-extensions.txt` changes |
 | `after_06_snap_install` | Installs the missing snaps from `snap-packages.txt`; skips itself where snapd is not running | `snap-packages.txt` changes |
@@ -824,6 +884,7 @@ Script 13 is `run_`, and runs on every apply.
 | `after_11_dock` | Sets the dock's pinned launchers to `dock-favorites.txt` and its settings to `dock-settings.txt`, resetting every other dock setting to its default; fails outside a desktop session, so a later apply retries | either list changes |
 | `after_12_mouse_scroll` | Turns on natural scrolling for the mouse wheel; skips itself where GNOME is not installed, and fails outside a desktop session, so a later apply retries | the script changes |
 | `after_13_git_hooks_path` | Sets `core.hooksPath` to `.githooks` in the chezmoi source, so git runs [the hooks](#the-hooks) there | every apply |
+| `after_14_rex` | Enables `rex.socket` for the account and turns on lingering; stops on a copy of the Rex units in `~/.config/systemd/user`; skips itself where systemd is not running | the script changes |
 
 `before_` scripts run before chezmoi writes any file; `after_` scripts run
 after, because script 04 reads `~/.config/mise/config.toml` and script 09
