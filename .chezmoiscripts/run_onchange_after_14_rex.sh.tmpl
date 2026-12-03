@@ -1,0 +1,93 @@
+#!/bin/bash
+#
+# Turn on the Rex server for this account, and keep it up with nobody logged
+# in.
+#
+# Rex (https://www.superlogical.com/rex/) holds terminal sessions on this
+# machine, so a terminal opened from another machine keeps running when that
+# machine disconnects. Script 03 installs the package. The package ships a
+# personal server as two systemd user units and turns neither on. This script
+# turns on two things:
+#
+#   - rex.socket. systemd then holds the socket every `rex` command looks
+#     for, and starts the server, rex.service, on the first connection.
+#   - Lingering for the account. Without it systemd stops the account's
+#     services, the server and every program in its terminals among them, a
+#     few seconds after the last login session ends. With it they start at
+#     boot and stay. That goes for the account's other user services too.
+#
+# NOT `rex server install`, which does the same two things and may also write
+# its own copies of the units to ~/.config/systemd/user. A copy there is used
+# instead of the package's unit, and stays as it was written when an upgrade
+# changes the package's. This script stops when it finds one: it would be
+# turning on a unit the package does not own.
+#
+# The shared server and the login server, which the package also ships as
+# system units, are left off. So is every network listener: a client reaches
+# this server over ssh.
+#
+# The outcome is judged by reading both settings back, not by what the
+# commands returned. A failure exits non-zero, so run_onchange_ does not
+# record the script as run and the next apply tries again.
+
+set -euo pipefail
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "❌ Do not run 'sudo chezmoi apply'." >&2
+  echo "   Instead:  sudo -v && chezmoi apply" >&2
+  exit 1
+fi
+
+# Skipped where systemd is not running, such as a container: there are no
+# user units to turn on.
+if [ ! -d /run/systemd/system ]; then
+  echo ">> Skipping the Rex server: systemd is not running here."
+  exit 0
+fi
+
+if [ ! -x /usr/bin/rex ]; then
+  echo "❌ /usr/bin/rex is not there. Script 03 installs the rex package." >&2
+  exit 1
+fi
+
+user="$(id -un)"
+units="$HOME/.config/systemd/user"
+
+for unit in rex.socket rex.service; do
+  if [ -e "$units/$unit" ] || [ -L "$units/$unit" ]; then
+    echo "❌ $units/$unit is in the way: systemd uses it instead of the package's unit." >&2
+    echo "   If 'rex server install' wrote it, run 'rex server uninstall', which stops the" >&2
+    echo "   server and ends its sessions. Otherwise remove it. Then run 'chezmoi apply' again." >&2
+    exit 1
+  fi
+done
+
+# The user manager is reached through the runtime directory, which a login
+# sets, an ssh login included.
+if ! systemctl --user show-environment >/dev/null 2>&1; then
+  echo "❌ Cannot reach the systemd user manager for $user." >&2
+  echo "   Run 'chezmoi apply' from a login as $user: a terminal, or ssh." >&2
+  exit 1
+fi
+
+if ! systemctl --user is-enabled --quiet rex.socket 2>/dev/null \
+    || ! systemctl --user is-active --quiet rex.socket; then
+  echo ">> Turning on rex.socket for $user..."
+  systemctl --user enable --now rex.socket
+fi
+
+# An account may turn lingering on for itself, with no sudo.
+if [ "$(loginctl show-user "$user" --property=Linger --value 2>/dev/null || true)" != "yes" ]; then
+  echo ">> Turning on lingering for $user..."
+  loginctl enable-linger
+fi
+
+if ! systemctl --user is-enabled --quiet rex.socket || ! systemctl --user is-active --quiet rex.socket; then
+  echo "❌ rex.socket is not enabled and listening. Look at: systemctl --user status rex.socket" >&2
+  exit 1
+fi
+if [ "$(loginctl show-user "$user" --property=Linger --value 2>/dev/null || true)" != "yes" ]; then
+  echo "❌ Lingering is not on for $user, so the Rex server would stop at logout." >&2
+  echo "   Turn it on:  sudo loginctl enable-linger $user   then run 'chezmoi apply' again." >&2
+  exit 1
+fi

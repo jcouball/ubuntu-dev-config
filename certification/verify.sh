@@ -700,6 +700,91 @@ else
   esac
 fi
 
+# --- Rex -------------------------------------------------------------------
+section "Rex"
+
+# Whether a client can connect is not checked: that takes another machine and
+# a key for this one. These check what a connection needs here, and that
+# nothing the package ships was turned on beyond the personal server.
+
+# Every rex on PATH, which here has ~/.local/bin ahead of /usr/bin, as an ssh
+# command's PATH does. A second one, such as a copy put there by hand, is run
+# instead of the package's. Each is resolved to the file it is before they are
+# counted: /bin is a link to /usr/bin and both are on PATH, so the package's
+# one program is found twice, as /usr/bin/rex and as /bin/rex.
+rex_paths="$(type -ap rex 2>/dev/null | while IFS= read -r rex_path; do readlink -f -- "$rex_path"; done | awk '!seen[$0]++')"
+if [ "$rex_paths" = "/usr/bin/rex" ]; then
+  ok "rex on PATH is /usr/bin/rex, and the only one"
+else
+  bad "rex on PATH is not /usr/bin/rex alone" "found: ${rex_paths:-none}"
+fi
+
+# The Ubuntu archive's rex is another program, the Perl tool (R)?ex.
+rex_version="$(/usr/bin/rex version 2>/dev/null | head -1 || true)"
+if [[ "$rex_version" =~ ^rex\ [0-9] ]]; then
+  ok "/usr/bin/rex is Rex ($rex_version)"
+else
+  bad "/usr/bin/rex does not answer as Rex" "'rex version' printed: ${rex_version:-nothing}"
+fi
+
+# The pin in /etc/apt/preferences.d/rex is what keeps apt from choosing the
+# archive's rex, which has the higher version number. The candidate is the
+# version apt would install; madison says which repository each version is in.
+rex_candidate="$(LC_ALL=C apt-cache policy rex 2>/dev/null | awk '/^ *Candidate:/ { print $2 }')"
+rex_madison="$(apt-cache madison rex 2>/dev/null | tr -s ' ')"
+if [ -n "$rex_candidate" ] \
+    && grep -qF -- "rex | $rex_candidate | https://pkgs.superlogical.com/rex/apt " <<<"$rex_madison"; then
+  ok "apt's candidate for rex ($rex_candidate) comes from Rex's repository"
+else
+  bad "apt's candidate for rex is not from Rex's repository" \
+      "candidate: ${rex_candidate:-none}; see: apt-cache policy rex, and /etc/apt/preferences.d/rex"
+fi
+
+if [ "$HAS_SYSTEMD" -eq 0 ]; then
+  excluded "the Rex server's units and lingering not verified" "systemd is not running here"
+else
+  # A unit here is used instead of the package's, and an upgrade does not
+  # change it. `rex server install` can write them.
+  rex_copies=""
+  for unit in rex.socket rex.service; do
+    if [ -e "$HOME/.config/systemd/user/$unit" ] || [ -L "$HOME/.config/systemd/user/$unit" ]; then
+      rex_copies="$rex_copies $unit"
+    fi
+  done
+  if [ -z "$rex_copies" ]; then
+    ok "no copy of the Rex units in ~/.config/systemd/user"
+  else
+    bad "~/.config/systemd/user has its own:$rex_copies" "rex server uninstall removes the ones 'rex server install' wrote"
+  fi
+
+  if systemctl --user is-enabled --quiet rex.socket 2>/dev/null \
+      && systemctl --user is-active --quiet rex.socket 2>/dev/null; then
+    ok "rex.socket is enabled and listening for $(id -un), so a connection starts the server"
+  else
+    bad "rex.socket is not enabled and listening for $(id -un)" "script 14 turns it on: systemctl --user enable --now rex.socket"
+  fi
+
+  if [ "$(loginctl show-user "$(id -un)" --property=Linger --value 2>/dev/null || true)" = "yes" ]; then
+    ok "lingering is on for $(id -un), so the server outlives a logout"
+  else
+    bad "lingering is not on for $(id -un)" "script 14 turns it on: loginctl enable-linger"
+  fi
+
+  # The package also ships a shared server and a login server, as system
+  # units. Nobody decided to run either.
+  rex_system_on=""
+  for unit in rex.service rex.socket rex-login-server.service rex-login-server.socket; do
+    if systemctl is-enabled --quiet "$unit" 2>/dev/null || systemctl is-active --quiet "$unit" 2>/dev/null; then
+      rex_system_on="$rex_system_on $unit"
+    fi
+  done
+  if [ -z "$rex_system_on" ]; then
+    ok "Rex's shared server and login server are off"
+  else
+    bad "Rex system units are enabled or running:$rex_system_on" "sudo systemctl disable --now$rex_system_on"
+  fi
+fi
+
 # --- udev ------------------------------------------------------------------
 
 section "udev"
