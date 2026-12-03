@@ -188,8 +188,12 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-upgrade "${packages[
 
 # The docker group lets its members run docker without sudo, which a test run
 # started over ssh needs. Membership is equivalent to root access. It takes
-# effect at the next login.
-if ! id -nG | tr ' ' '\n' | grep -qx docker; then
+# effect at the next login. `id -nG <name>` reads the group database, so a
+# second apply before that login does not add it again. The groups are read
+# whole and then searched, never piped into grep -q, which under pipefail can
+# fail on a match.
+user_groups="$(id -nG "$(id -un)" | tr ' ' '\n')"
+if ! grep -qx docker <<<"$user_groups"; then
   echo ">> Adding $(id -un) to the docker group..."
   sudo usermod -aG docker "$(id -un)"
 fi

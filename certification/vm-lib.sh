@@ -175,5 +175,9 @@ vm_wait_for_exit() {
 # something else is not mistaken for the VM.
 vm_is_running() {
   [ -n "$1" ] && [ -r "/proc/$1/cmdline" ] || return 1
-  tr '\0' '\n' <"/proc/$1/cmdline" | grep -qF -- "file=$2"
+  # Read whole and then searched, never piped into grep -q: the scripts that
+  # source this run under pipefail, where that can fail on a match.
+  local command_line
+  command_line="$(tr '\0' '\n' <"/proc/$1/cmdline" 2>/dev/null || true)"
+  grep -qF -- "file=$2" <<<"$command_line"
 }

@@ -40,7 +40,9 @@ installed="$(code --list-extensions 2>/dev/null | tr '[:upper:]' '[:lower:]')"
 failed=()
 for extension in "${wanted[@]}"; do
   id="$(printf '%s' "$extension" | tr '[:upper:]' '[:lower:]')"
-  if printf '%s\n' "$installed" | grep -qxF "$id"; then
+  # A here-string, not a pipe: under pipefail, a grep -q that exits on its
+  # match while the other side is still writing makes the pipeline fail.
+  if grep -qxF "$id" <<<"$installed"; then
     continue
   fi
   echo ">> Installing VS Code extension: $extension"

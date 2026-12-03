@@ -18,8 +18,11 @@ echo ">> Rebuilding the font cache..."
 fc-cache -f "$HOME/.local/share/fonts"
 
 # Ptyxis is Ubuntu's terminal. Skipped where it is not installed, such as a
-# server.
-if ! gsettings list-schemas 2>/dev/null | grep -qx org.gnome.Ptyxis; then
+# server. The list is read whole and then searched, never piped into grep:
+# under pipefail, a grep -q that finds its match and exits while gsettings is
+# still writing makes the pipeline fail, and Ptyxis would be taken as missing.
+schemas=$(gsettings list-schemas 2>/dev/null || true)
+if ! grep -qx org.gnome.Ptyxis <<<"$schemas"; then
   echo ">> Skipping the Ptyxis font: Ptyxis is not installed."
   exit 0
 fi

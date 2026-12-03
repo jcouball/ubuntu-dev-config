@@ -15,8 +15,12 @@ fi
 
 schema=org.gnome.desktop.peripherals.mouse
 
-# Skipped where GNOME is not installed, such as a server.
-if ! gsettings list-schemas 2>/dev/null | grep -qx "$schema"; then
+# Skipped where GNOME is not installed, such as a server. The list is read
+# whole and then searched, never piped into grep: under pipefail, a grep -q
+# that finds its match and exits while gsettings is still writing makes the
+# pipeline fail, and the schema would be taken as missing.
+schemas=$(gsettings list-schemas 2>/dev/null || true)
+if ! grep -qx "$schema" <<<"$schemas"; then
   echo ">> Skipping the mouse scroll direction: GNOME is not installed."
   exit 0
 fi
