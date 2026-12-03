@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# Set the machine's host name to the answer given at `chezmoi init`.
+# Set the machine's host name to the answer given at `chezmoi init`. As the
+# first script of a rebuild, it also stops on a machine that is not amd64.
 #
 # run_onchange_: the name is rendered into this script, so changing it (by
 # re-running `chezmoi init`) re-runs the script.
@@ -12,6 +13,16 @@ set -euo pipefail
 if [ "$(id -u)" -eq 0 ]; then
   echo "❌ Do not run 'sudo chezmoi apply'." >&2
   echo "   Instead:  sudo -v && chezmoi apply" >&2
+  exit 1
+fi
+
+# This repo targets amd64: 1Password, Chrome and Slack are published for
+# nothing else, and no other architecture is certified. This is the first
+# script of a rebuild, so it is where another architecture is turned away,
+# before anything is installed.
+ARCH="$(dpkg --print-architecture)"
+if [ "$ARCH" != amd64 ]; then
+  echo "❌ This machine is $ARCH. This repo configures amd64 machines only." >&2
   exit 1
 fi
 

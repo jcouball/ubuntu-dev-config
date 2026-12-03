@@ -204,8 +204,10 @@ The script checks the Claude Code and Docker signing keys against the
 fingerprints Anthropic and Docker document. The other nine keys are fetched
 over HTTPS from the vendor, as each vendor's own instructions do.
 
-The 1Password app, Chrome, and Slack are published for amd64 only. The script
-installs them when the machine is amd64 and skips them otherwise.
+The 1Password app, Chrome, and Slack are published for amd64 only, and amd64
+is the one architecture this repo configures and certifies. The first script of
+a rebuild, `before_00_set_host_name`, stops on any other, before anything is
+installed.
 
 **Docker is Docker Engine, not Docker Desktop.** Desktop runs the engine inside
 a virtual machine, which Linux does not need. The script adds the user to the
@@ -808,7 +810,7 @@ Script 13 is `run_`, and runs on every apply.
 
 | Script | What it does | Re-runs when |
 | --- | --- | --- |
-| `before_00_set_host_name` | `hostnamectl set-hostname`, and fixes `/etc/hosts` | the host name answer changes |
+| `before_00_set_host_name` | Stops on a machine that is not amd64; `hostnamectl set-hostname`, and fixes `/etc/hosts` | the host name answer changes |
 | `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running; adds the user to the `kvm` group | `apt-packages.txt` changes |
 | `before_02_set_login_shell` | Makes zsh the login shell | the script changes |
 | `before_03_vendor_apt_repositories` | Registers eleven vendor apt repositories and installs their packages; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
