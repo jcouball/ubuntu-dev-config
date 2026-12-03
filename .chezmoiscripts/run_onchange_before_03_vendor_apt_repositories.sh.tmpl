@@ -154,29 +154,27 @@ packages=(
   tailscale
 )
 
-# Chrome, Slack, and the 1Password desktop app are published for amd64 only.
-# rama is amd64; the check keeps this script usable in an arm64 container.
-if [ "$ARCH" = amd64 ]; then
-  # The google-chrome-stable package rewrites google-chrome.sources on every
-  # install and upgrade, pointing it at its own copy of the key.
-  add_repository google-chrome \
-    https://dl.google.com/linux/linux_signing_key.pub google-chrome.asc \
-    https://dl.google.com/linux/chrome/deb stable
+# Chrome, Slack, and the 1Password desktop app are published for amd64 only,
+# which is the one architecture this repo configures: script 00 stops on any
+# other.
+#
+# The google-chrome-stable package rewrites google-chrome.sources on every
+# install and upgrade, pointing it at its own copy of the key.
+add_repository google-chrome \
+  https://dl.google.com/linux/linux_signing_key.pub google-chrome.asc \
+  https://dl.google.com/linux/chrome/deb stable
 
-  # The slack-desktop package installs a daily cron job that writes a second
-  # definition of this repository, slack.list, and apt then warns about the
-  # duplicate on every update. /etc/default/slack is the switch the cron job
-  # reads; this turns it off.
-  add_repository slack \
-    https://packagecloud.io/slacktechnologies/slack/gpgkey slack.asc \
-    https://packagecloud.io/slacktechnologies/slack/debian jessie
-  printf 'repo_add_once="false"\nrepo_reenable_on_distupgrade="false"\n' \
-    | sudo tee /etc/default/slack >/dev/null
+# The slack-desktop package installs a daily cron job that writes a second
+# definition of this repository, slack.list, and apt then warns about the
+# duplicate on every update. /etc/default/slack is the switch the cron job
+# reads; this turns it off.
+add_repository slack \
+  https://packagecloud.io/slacktechnologies/slack/gpgkey slack.asc \
+  https://packagecloud.io/slacktechnologies/slack/debian jessie
+printf 'repo_add_once="false"\nrepo_reenable_on_distupgrade="false"\n' \
+  | sudo tee /etc/default/slack >/dev/null
 
-  packages+=(1password google-chrome-stable slack-desktop)
-else
-  echo ">> Skipping 1Password, Chrome, and Slack: no $ARCH packages."
-fi
+packages+=(1password google-chrome-stable slack-desktop)
 
 # The VS Code package asks whether to register Microsoft's repository itself.
 # It is registered above, so answer no and keep one definition of it.
