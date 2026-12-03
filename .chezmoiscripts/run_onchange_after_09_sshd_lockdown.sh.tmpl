@@ -5,7 +5,7 @@
 # Ubuntu's sshd accepts the account password. A session logs in as a user with
 # sudo and docker, so this script installs sshd-rama.conf as a drop-in that
 # allows public keys alone, from ~/.ssh/authorized_keys, which chezmoi writes
-# from private_dot_ssh/private_authorized_keys.
+# from private_dot_ssh/private_authorized_keys.tmpl.
 #
 # THE `after_` ATTRIBUTE IS REQUIRED. Passwords go off here, so the key file
 # has to be in place first, and chezmoi writes it before `after_` scripts run.
@@ -26,7 +26,7 @@
 # file on every login.
 #
 # The files are embedded or hashed below, so editing either re-runs this.
-# key file hash: {{ include "private_dot_ssh/private_authorized_keys" | sha256sum }}
+# key file hash: {{ include "private_dot_ssh/private_authorized_keys.tmpl" | sha256sum }}
 
 set -euo pipefail
 
@@ -216,7 +216,7 @@ echo ">> sshd accepts public keys only, with forwarding off."
 if [ "${#rejected[@]}" -gt 0 ]; then
   echo "❌ These lines in $KEYS have options other than exactly restrict or" >&2
   echo "   restrict,pty, or are not a whole key. Fix them in" >&2
-  echo "   private_dot_ssh/private_authorized_keys and apply again:" >&2
+  echo "   private_dot_ssh/private_authorized_keys.tmpl and apply again:" >&2
   printf '     %s\n' "${rejected[@]}" >&2
   exit 1
 fi

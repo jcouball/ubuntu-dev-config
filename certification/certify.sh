@@ -1,23 +1,33 @@
 #!/bin/bash
 #
-# Certify the rebuild: run the README's "Rebuild from nothing" in a fresh
-# Ubuntu container that has never seen this repo, then verify the outcome with
-# verify.sh.
+# Certify the rebuild: run the README's "Rebuild from nothing" in a freshly
+# installed Ubuntu Desktop that has never seen this repo, then verify the
+# outcome with verify.sh.
 #
-# Runs on the host, which needs docker and git. Nothing here touches the
-# machine it runs on apart from pulling an image and writing a log.
+# The fresh install is a virtual machine: a clone of the base image that
+# prepare-base-vm.sh makes, which is the Ubuntu release rama runs, installed
+# the way rama was. Runs on rama, as the user, with no sudo. It needs git, the
+# QEMU packages from apt-packages.txt, membership of the kvm group, and the
+# base image. Nothing here touches the machine it runs on apart from the VM's
+# files in ~/.local/share/ubuntu-dev-config-cert and a log.
 #
 # Usage:
 #   ./certification/certify.sh                  # certify main
 #   ./certification/certify.sh --branch <name>  # certify a pushed branch, before it merges
-#   ./certification/certify.sh --keep           # leave the container for inspection
-#   ./certification/certify.sh --verify-only    # re-run the checks in a kept container;
-#                                               # reports the checks, never certifies
+#   ./certification/certify.sh --verify-only    # re-run the checks in the VM the last run
+#                                               # left; reports the checks, never certifies
+#   ./certification/certify.sh --inspect        # start the VM the last run left and
+#                                               # open a shell in it
 #
-# The container clones the repo from GitHub, so a branch has to be pushed.
-# verify.sh comes from this checkout, so for a branch run the checkout has to
-# be at the branch's commit. The transcripts go to certification/logs/, and the
-# bootstrap log ends with the commit the container built and the verdict.
+# The VM clones the repo from GitHub, so a branch has to be pushed. verify.sh
+# comes from this checkout, so for a branch run the checkout has to be at the
+# branch's commit. The transcripts go to certification/logs/, and the bootstrap
+# log ends with the commit the VM built and the verdict.
+#
+# A run leaves its VM, shut down, whatever the verdict, so a failed machine can
+# be looked at. The next full run deletes it and starts from the base image
+# again. One run at a time: a second one, of any kind, stops while another is
+# in progress.
 #
 # A CERTIFIED run is recorded afterwards with ./certification/record.sh, on
 # rama.
@@ -25,12 +35,13 @@
 # THE DEVIATIONS
 #
 # The point is to run what the README says, not a convenient variant, so every
-# deviation is named. All are forced by the container except the last:
+# deviation is named. The first two are forced by nobody being at the machine:
 #
-#   1. A user is made first.  The image has only root, and no sudo. A fresh
-#                      Ubuntu install has a user who can sudo, which is who
-#                      the README is written for. The user gets passwordless
-#                      sudo because nobody is there to type a password.
+#   1. The account.    The install made a user called certuser, not james,
+#                      with an ssh server, a key this script logs in with, and
+#                      passwordless sudo. The commands are run over ssh, with
+#                      nobody signed in at the desktop, and not in a terminal
+#                      there.
 #   2. --promptString  Nobody is there to answer chezmoi's one question, so
 #                      the host name is given up front.
 #   3. --branch <name> In every run. The README's command clones stable, the
@@ -43,42 +54,44 @@
 #
 # WHAT A PASS DOES NOT COVER
 #
-#   - No systemd. The host name, snap, sshd reload and firewall steps skip
-#     themselves.
-#   - No udevd. Script 08 writes its udev rule and skips loading it.
-#   - No desktop session. The terminal font, dock and mouse scripts skip
-#     themselves.
-#   - One architecture. The container has the host's: arm64 on an Apple
-#     silicon Mac, where the amd64-only packages (1Password, Chrome, Slack) are
-#     not installed, and amd64 on rama. The log names it.
+#   - The steps the README lists as done by hand afterwards: signing in to
+#     Tailscale, 1Password and mail. verify.sh excludes the Tailscale sign-in
+#     for the account certuser, and fails it for anyone else.
+#   - What the desktop shows. The terminal font, the dock and the mouse are set
+#     and read back as settings; nobody signs in to see them.
+#   - Real hardware. The VM has QEMU's devices, not rama's.
+#   - A restart. The machine is verified as the rebuild leaves it.
 #
 # THE VERDICT
 #
 # CERTIFIED needs both of: the last line verify.sh printed is its completion
-# record and that record counts no failed check, and the commit the container
-# built is the one GitHub named before the container started. The exit status of the bootstrap is reported and decides
-# nothing: verify.sh runs whatever it was, because a script that exits 0 has
-# proved nothing and a machine is judged by what is on it.
+# record and that record counts no failed check, and the commit the VM built is
+# the one GitHub named before the VM started. The exit status of the bootstrap
+# is reported and decides nothing: verify.sh runs whatever it was, because a
+# script that exits 0 has proved nothing and a machine is judged by what is on
+# it.
 
 set -euo pipefail
 
 REPO="${CERT_REPO:-jcouball/ubuntu-dev-config}"
-IMAGE="${CERT_IMAGE:-ubuntu:26.04}"
-CERT_USER="${CERT_USER:-certuser}"
 HOST_NAME="${CERT_HOST_NAME:-rama}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="${LOG_DIR:-$SCRIPT_DIR/logs}"
+# shellcheck source=/dev/null  # vm-lib.sh is checked as a file of its own.
+. "$SCRIPT_DIR/vm-lib.sh"
 
-KEEP=0
+RUN_SERIAL="$CERT_DIR/run-serial.log"
+
 VERIFY_ONLY=0
+INSPECT=0
 BRANCH=""
 BRANCH_GIVEN=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --keep) KEEP=1 ;;
     --verify-only) VERIFY_ONLY=1 ;;
+    --inspect) INSPECT=1 ;;
     --branch)
       [ $# -ge 2 ] || { echo "--branch needs a branch name" >&2; exit 64; }
       BRANCH="$2"
@@ -100,7 +113,14 @@ log()  { printf '\n\033[1m>> %s\033[0m\n' "$*" >&2; }
 warn() { printf '\033[33m!! %s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[31m❌ %s\033[0m\n' "$*" >&2; exit 1; }
 
-# The branch name is pasted into a command that runs in the container, so only
+[ "$VERIFY_ONLY" -eq 0 ] || [ "$INSPECT" -eq 0 ] \
+  || { echo "--verify-only and --inspect are two different runs." >&2; exit 64; }
+if [ "$BRANCH_GIVEN" -eq 1 ] && { [ "$VERIFY_ONLY" -eq 1 ] || [ "$INSPECT" -eq 1 ]; }; then
+  echo "--branch names what a full run builds. It means nothing with --verify-only or --inspect." >&2
+  exit 64
+fi
+
+# The branch name is pasted into a command that runs in the VM, so only
 # the characters a branch name can have are let in. The class is written out
 # and the locale pinned so the test means the same under any bash and any
 # locale. Checked whenever --branch was given: an empty name, as from an unset
@@ -125,17 +145,25 @@ LOG_SUFFIX="${BRANCH:+-${BRANCH//\//-}}"
 # --- Preflight -------------------------------------------------------------
 
 command -v git >/dev/null 2>&1 || die "git not found."
-command -v docker >/dev/null 2>&1 || die "docker not found."
-docker info >/dev/null 2>&1 \
-  || die "docker is installed but its daemon does not answer. Start it and run this again."
+vm_preflight
+[ -f "$BASE_DISK" ] && [ -f "$BASE_VARS" ] && [ -f "$BASE_INFO" ] \
+  || die "There is no base image in $CERT_DIR. Make one: ./certification/prepare-base-vm.sh"
+[ -f "$CERT_KEY" ] \
+  || die "The certification key is missing: $CERT_KEY
+     prepare-base-vm.sh makes it with the base image, which holds its public half."
+
+# One run at a time, and never while prepare-base-vm.sh is making a base
+# image. --verify-only and --inspect take the lock too: checking or starting
+# the VM while a full run is replacing it would check, or break, a machine
+# that is half built.
+vm_take_lock
 
 REPO_URL="https://github.com/$REPO.git"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 EXPECTED_COMMIT=""
 
-if [ "$VERIFY_ONLY" -eq 0 ]; then
-  # What the container is about to build, asked of GitHub before anything
-  # starts.
+if [ "$VERIFY_ONLY" -eq 0 ] && [ "$INSPECT" -eq 0 ]; then
+  # What the VM is about to build, asked of GitHub before anything starts.
   #
   # The ref is spelled out in full, because a bare name given to ls-remote also
   # matches refs/heads/x/<name>. That is still not exact: ls-remote matches the
@@ -149,10 +177,10 @@ if [ "$VERIFY_ONLY" -eq 0 ]; then
   EXPECTED_COMMIT="$(printf '%s\n' "$REMOTE_REFS" \
     | awk -v ref="refs/heads/$TARGET_BRANCH" '$2 == ref { print $1 }')"
   [ -n "$EXPECTED_COMMIT" ] \
-    || die "Branch '$TARGET_BRANCH' is not on GitHub in $REPO. Push it first: the container clones from GitHub."
+    || die "Branch '$TARGET_BRANCH' is not on GitHub in $REPO. Push it first: the VM clones from GitHub."
   echo "   $TARGET_BRANCH is at $EXPECTED_COMMIT" >&2
 
-  # The container clones $REPO from GitHub, and verify.sh is copied in from
+  # The VM clones $REPO from GitHub, and verify.sh is copied in from
   # this checkout. If the two are at different revisions, one revision's files
   # are tested against another revision's checks. A branch run stops on that.
   # A run of main only warns, because the run of main that certifies a change
@@ -166,15 +194,70 @@ if [ "$VERIFY_ONLY" -eq 0 ]; then
      Check out '$BRANCH' and push or pull until they match."
     [ -z "$VERIFY_CHANGES" ] \
       || die "certification/verify.sh has uncommitted changes.
-     The container would build '$BRANCH' as pushed and be checked by a verify.sh
+     The VM would build '$BRANCH' as pushed and be checked by a verify.sh
      that is in no commit. Commit and push it, or discard the changes."
   else
     [ "$LOCAL_HEAD" = "$EXPECTED_COMMIT" ] \
       || warn "This checkout is at $LOCAL_HEAD, but main on GitHub is at $EXPECTED_COMMIT.
-   The container builds main; verify.sh comes from this checkout."
+   The VM builds main; verify.sh comes from this checkout."
     [ -z "$VERIFY_CHANGES" ] \
-      || warn "certification/verify.sh has uncommitted changes. The container is checked by a verify.sh that is in no commit."
+      || warn "certification/verify.sh has uncommitted changes. The VM is checked by a verify.sh that is in no commit."
   fi
+fi
+
+# --- The VM ----------------------------------------------------------------
+
+# Start the run's VM and wait until it answers ssh. Sets VM_PID.
+start_vm() {
+  [ -f "$RUN_DISK" ] && [ -f "$RUN_VARS" ] \
+    || die "There is no VM from an earlier run in $CERT_DIR. Make one with a full run."
+  vm_common_args "$RUN_DISK" "$RUN_VARS"
+  # -daemonize: QEMU goes on running when this script ends, which --inspect
+  # needs while its shell is open and which leaves a machine to shut down
+  # properly if this script is interrupted. 9>&-: QEMU must not inherit the
+  # lock, or a VM that outlives this script would hold it and stop every
+  # later run, the one that would clear it away included.
+  qemu-system-x86_64 "${QEMU_ARGS[@]}" \
+    -serial "file:$RUN_SERIAL" -pidfile "$RUN_PID_FILE" -daemonize 9>&- \
+    || die "QEMU did not start."
+  VM_PID="$(cat "$RUN_PID_FILE")"
+  local status=0
+  vm_wait_for_ssh 300 "$VM_PID" || status=$?
+  if [ "$status" -ne 0 ]; then
+    kill "$VM_PID" 2>/dev/null || true
+    die "The VM did not answer ssh as $CERT_USER within 5 minutes. Its console is in $RUN_SERIAL"
+  fi
+}
+
+# Run a command in the VM as the certification user. Stdin is closed to it: a
+# command that reads stdin would otherwise eat this script's own.
+in_guest() { vm_ssh "$1" </dev/null; }
+
+# Copy a file into the VM. Over the ssh session, because the key is restricted
+# and the rebuild turns forwarding off.
+copy_to_guest() { vm_ssh "cat >'$2' && chmod 644 '$2'" <"$1"; }
+
+# However this script ends, the VM is shut down and its disk is left. Set
+# before anything starts a VM, --inspect included: bash runs this on SIGTERM
+# and SIGHUP too, and a closed terminal is how an inspection is likely to end.
+STARTED=0
+# shellcheck disable=SC2329  # Called by the EXIT trap below.
+cleanup() {
+  if [ "$STARTED" -eq 1 ]; then vm_stop_run; fi
+}
+trap cleanup EXIT
+
+if [ "$INSPECT" -eq 1 ]; then
+  STARTED=1
+  [ -n "$(vm_run_pid)" ] || { log "Starting the VM the last run left..."; start_vm; }
+  log "A shell in the VM, as $CERT_USER. The VM is shut down when the shell ends."
+  vm_ssh_options
+  set +e
+  ssh -t "${SSH_OPTIONS[@]}" "$CERT_USER@127.0.0.1"
+  set -e
+  log "Shutting the VM down..."
+  vm_stop_run
+  exit 0
 fi
 
 mkdir -p "$LOG_DIR"
@@ -182,11 +265,11 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 BOOTSTRAP_LOG="$LOG_DIR/bootstrap-$STAMP$LOG_SUFFIX.log"
 VERIFY_LOG="$LOG_DIR/verify-$STAMP$LOG_SUFFIX.log"
 
-# The verify.sh this run checks the container with, copied now and kept beside
-# the logs. The checks above describe the checkout as it is at this moment, and
-# the container is not verified until the bootstrap is over, minutes later.
-# Copying verify.sh from the checkout then would use whatever is there by then:
-# an edit, or another branch checked out in the meantime.
+# The verify.sh this run checks the VM with, copied now and kept beside the
+# logs. The checks above describe the checkout as it is at this moment, and the
+# VM is not verified until the bootstrap is over, a long time later. Copying
+# verify.sh from the checkout then would use whatever is there by then: an
+# edit, or another branch checked out in the meantime.
 VERIFY_SNAPSHOT="$LOG_DIR/verify-$STAMP$LOG_SUFFIX.sh"
 cp "$SCRIPT_DIR/verify.sh" "$VERIFY_SNAPSHOT" \
   || die "Could not copy verify.sh to $VERIFY_SNAPSHOT."
@@ -194,47 +277,35 @@ cp "$SCRIPT_DIR/verify.sh" "$VERIFY_SNAPSHOT" \
 # A line for the terminal and for the bootstrap log.
 note() { printf '%s\n' "$*" | tee -a "$BOOTSTRAP_LOG" >&2; }
 
-# --- The container ---------------------------------------------------------
-
-CREATED=0
-# shellcheck disable=SC2329  # Called by the EXIT trap below.
-cleanup() {
-  if [ "$CREATED" -eq 1 ] && [ "$KEEP" -eq 0 ]; then
-    docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  fi
-}
-trap cleanup EXIT
+VM_NAME="rama-cert-$STAMP"
 
 if [ "$VERIFY_ONLY" -eq 1 ]; then
-  # The newest container a run with --keep left. The names end in a time
-  # stamp, so the last in sorted order is the newest. The list is read to the
-  # end before it is sorted: nothing here is piped into a command that stops
-  # early.
-  KEPT="$(docker ps --filter 'name=^rama-cert-' --format '{{.Names}}')" \
-    || die "Could not list the containers."
-  CONTAINER="$(printf '%s\n' "$KEPT" | sort | tail -n 1)"
-  [ -n "$CONTAINER" ] \
-    || die "No certification container is running. Make one with a full run and --keep."
-  log "Verifying the kept container $CONTAINER..."
+  log "Verifying the VM the last run left..."
+  STARTED=1
+  [ -n "$(vm_run_pid)" ] || start_vm
 else
-  CONTAINER="rama-cert-$STAMP"
+  log "Deleting the VM the last run left, and cloning the base image..."
+  vm_stop_run
+  rm -f "$RUN_DISK" "$RUN_VARS" "$RUN_SERIAL"
+  # A clone is a new disk that holds only what differs from the base image, so
+  # it is made in a moment and the base image is never written to.
+  qemu-img create -q -f qcow2 -b "$BASE_DISK" -F qcow2 "$RUN_DISK" \
+    || die "Could not clone $BASE_DISK."
+  cp "$BASE_VARS" "$RUN_VARS"
+  chmod 644 "$RUN_VARS"
 
-  log "Pulling $IMAGE..."
-  docker pull -q "$IMAGE" >/dev/null || die "Could not pull $IMAGE."
-
-  log "Starting a fresh container, $CONTAINER..."
-  docker run -d --name "$CONTAINER" "$IMAGE" sleep infinity >/dev/null \
-    || die "Could not start a container from $IMAGE."
-  CREATED=1
+  log "Starting the fresh VM, $VM_NAME..."
+  STARTED=1
+  start_vm
 fi
 
-# Run a command in the container as the certification user, through a login
-# shell. `su -` gives it what a terminal session has and `docker exec -u` does
-# not: HOME, USER, LOGNAME and the login PATH.
-in_guest() { docker exec "$CONTAINER" su - "$CERT_USER" -c "$1"; }
+# What the guest calls itself and what it runs, read from the guest.
+GUEST_OS="$(in_guest 'sed -n "s/^PRETTY_NAME=//p" /etc/os-release' | tr -d '"' || true)"
+GUEST_RELEASE="$(in_guest 'sed -n "s/^VERSION_ID=//p" /etc/os-release' | tr -d '"' || true)"
+GUEST_ARCH="$(in_guest 'uname -m' || true)"
+[ -n "$GUEST_RELEASE" ] || die "Could not read the VM's release from its /etc/os-release."
 
-# Set when the commit the container built is not known to be the one GitHub
-# named.
+# Set when the commit the VM built is not known to be the one GitHub named.
 COMMIT_PROBLEM=""
 BUILT_COMMIT=""
 BUILT_TREE=""
@@ -243,22 +314,10 @@ if [ "$VERIFY_ONLY" -eq 0 ]; then
   log "Bootstrap transcript: $BOOTSTRAP_LOG"
   note "== Certifying $REPO, branch $TARGET_BRANCH =="
   note "Expected commit: $EXPECTED_COMMIT"
-  note "Image:           $IMAGE ($(docker image inspect --format '{{.Id}}' "$IMAGE"))"
-  note "Architecture:    $(docker exec "$CONTAINER" uname -m)"
+  note "Base image:      $(tr '\n' ' ' <"$BASE_INFO" | sed 's/  */ /g; s/ $//')"
+  note "Guest:           $GUEST_OS, $GUEST_ARCH, $VM_MEMORY_MB MB, $VM_CPUS CPUs"
   note "Host:            $(uname -s) $(uname -m)"
   note ""
-
-  # Deviation 1: the user a fresh install would already have.
-  log "Making the user $CERT_USER..."
-  docker exec "$CONTAINER" bash -c "
-    set -e
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -q
-    apt-get install -y -q sudo
-    useradd --create-home --shell /bin/bash '$CERT_USER'
-    echo '$CERT_USER ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/'$CERT_USER'
-    chmod 440 /etc/sudoers.d/'$CERT_USER'
-  " >>"$BOOTSTRAP_LOG" 2>&1 || die "Could not make the user $CERT_USER in the container. See $BOOTSTRAP_LOG"
 
   # --- Run the bootstrap ---------------------------------------------------
 
@@ -273,7 +332,7 @@ if [ "$VERIFY_ONLY" -eq 0 ]; then
   # Written to a file and run as a file. Piped to a shell, the first command
   # that read stdin would eat the rest of the script.
   BOOTSTRAP_FILE="$(mktemp)"
-  # shellcheck disable=SC2016  # $(...) must stay unexpanded: it runs in the container.
+  # shellcheck disable=SC2016  # $(...) must stay unexpanded: it runs in the VM.
   printf '%s\n' 'set -e
 # 1. What the next command needs.
 sudo apt-get update && sudo apt-get install -y curl git
@@ -281,16 +340,15 @@ sudo apt-get update && sudo apt-get install -y curl git
 # 2. Everything else.
 sudo -v && sh -c "$(curl -fsLS get.chezmoi.io)" -- -b /tmp/chezmoi-bootstrap \
   init --apply --promptString "Host name='"$HOST_NAME"'" '"$BRANCH_OPTION$REPO" >"$BOOTSTRAP_FILE"
-  docker cp -q "$BOOTSTRAP_FILE" "$CONTAINER:/tmp/bootstrap.sh" \
-    || die "Could not copy the bootstrap commands into the container."
-  rm -f "$BOOTSTRAP_FILE"
-  docker exec "$CONTAINER" chmod 644 /tmp/bootstrap.sh
+  copy_to_guest "$BOOTSTRAP_FILE" /tmp/bootstrap.sh \
+    || die "Could not copy the bootstrap commands into the VM."
 
   log "Running the bootstrap..."
   note "== The commands =="
-  note "$(docker exec "$CONTAINER" cat /tmp/bootstrap.sh)"
+  note "$(cat "$BOOTSTRAP_FILE")"
   note ""
   note "== The bootstrap =="
+  rm -f "$BOOTSTRAP_FILE"
 
   # set +e: the pipeline is expected to fail when the bootstrap fails, and
   # with set -e plus pipefail that would end the script here, before the
@@ -306,8 +364,8 @@ sudo -v && sh -c "$(curl -fsLS get.chezmoi.io)" -- -b /tmp/chezmoi-bootstrap \
   fi
 
   # Name what was built. The commit GitHub gave before the start is only what
-  # the container was expected to clone: a push during the run changes what it
-  # gets, and without this comparison that would show nowhere.
+  # the VM was expected to clone: a push during the run changes what it gets,
+  # and without this comparison that would show nowhere.
   BUILT="$(in_guest 'git -C ~/.local/share/chezmoi rev-parse HEAD "HEAD^{tree}"' 2>/dev/null || true)"
   BUILT_COMMIT="$(printf '%s\n' "$BUILT" | sed -n '1p')"
   BUILT_TREE="$(printf '%s\n' "$BUILT" | sed -n '2p')"
@@ -321,17 +379,18 @@ sudo -v && sh -c "$(curl -fsLS get.chezmoi.io)" -- -b /tmp/chezmoi-bootstrap \
     note "Commit:       $BUILT_COMMIT"
     note "Tree:         $BUILT_TREE"
     if [ "$BUILT_COMMIT" != "$EXPECTED_COMMIT" ]; then
-      COMMIT_PROBLEM="The container built $BUILT_COMMIT, but $TARGET_BRANCH was at $EXPECTED_COMMIT on GitHub when the run started. The branch moved during the run."
+      COMMIT_PROBLEM="The VM built $BUILT_COMMIT, but $TARGET_BRANCH was at $EXPECTED_COMMIT on GitHub when the run started. The branch moved during the run."
     fi
   else
     BUILT_COMMIT=""
     BUILT_TREE=""
-    COMMIT_PROBLEM="The commit the container built could not be read. The bootstrap may have failed before the clone."
+    COMMIT_PROBLEM="The commit the VM built could not be read. The bootstrap may have failed before the clone."
   fi
-  note "Architecture: $(docker exec "$CONTAINER" uname -m)"
-  # One line that says what kind of clean machine this was, for record.sh to
-  # put in the tag. A tag made from a container run must not read as more.
-  note "Machine:      container, $IMAGE, $(docker exec "$CONTAINER" uname -m)"
+  note "Architecture: $GUEST_ARCH"
+  # What kind of clean machine this was, for record.sh to put in the tag, and
+  # its release on a line of its own, which record.sh compares with rama's.
+  note "Machine:      VM, $GUEST_OS, $GUEST_ARCH"
+  note "Release:      $GUEST_RELEASE"
   note "Bootstrap:    exited $INIT_STATUS"
   [ -z "$COMMIT_PROBLEM" ] || note "$COMMIT_PROBLEM"
 fi
@@ -340,10 +399,9 @@ fi
 
 log "Verifying outcomes. Transcript: $VERIFY_LOG"
 
-# The copy taken at the start, run in the container as a file.
-docker cp -q "$VERIFY_SNAPSHOT" "$CONTAINER:/tmp/verify.sh" \
-  || die "Could not copy verify.sh into the container."
-docker exec "$CONTAINER" chmod 644 /tmp/verify.sh
+# The copy taken at the start, run in the VM as a file.
+copy_to_guest "$VERIFY_SNAPSHOT" /tmp/verify.sh \
+  || die "Could not copy verify.sh into the VM."
 
 # set +e: the pipeline is expected to fail when verification fails.
 set +e
@@ -374,19 +432,23 @@ if [ -n "$COMMIT_PROBLEM" ]; then
   VERIFY_STATUS=1
 fi
 
+log "Shutting the VM down. Its disk is left until the next full run."
+vm_stop_run
+STARTED=0
+
 echo
 if [ "$VERIFY_ONLY" -eq 1 ]; then
-  # Never a certification. This run did not rebuild the container, did not ask
-  # GitHub for a commit and did not read the one the container holds, so it
-  # cannot say what passed the checks. A container whose full run failed on its
-  # commit must not come back CERTIFIED by being checked again.
+  # Never a certification. This run did not rebuild the VM, did not ask GitHub
+  # for a commit and did not read the one the VM holds, so it cannot say what
+  # passed the checks. A VM whose full run failed on its commit must not come
+  # back CERTIFIED by being checked again.
   if [ "$VERIFY_STATUS" -eq 0 ]; then
-    printf '\033[32m✅ CHECKS PASSED\033[0m -- NOT A CERTIFICATION: %s was not rebuilt in this run.\n' "$CONTAINER"
+    printf '\033[32m✅ CHECKS PASSED\033[0m -- NOT A CERTIFICATION: the VM was not rebuilt in this run.\n'
   else
     printf '\033[31m❌ CHECKS FAILED\033[0m -- see %s\n' "$VERIFY_LOG"
   fi
 elif [ "$VERIFY_STATUS" -eq 0 ]; then
-  printf '\033[32m✅ CERTIFIED\033[0m -- %s rebuilt from nothing and passed every check.\n' "$CONTAINER"
+  printf '\033[32m✅ CERTIFIED\033[0m -- %s rebuilt from nothing and passed every check.\n' "$VM_NAME"
 else
   printf '\033[31m❌ NOT CERTIFIED\033[0m -- see %s\n' "$VERIFY_LOG"
   [ -z "$COMMIT_PROBLEM" ] || printf '   %s\n' "$COMMIT_PROBLEM"
@@ -410,16 +472,13 @@ if [ "$VERIFY_ONLY" -eq 0 ]; then
   } >>"$BOOTSTRAP_LOG"
 fi
 
-if [ "$KEEP" -eq 1 ] || [ "$VERIFY_ONLY" -eq 1 ]; then
-  cat >&2 <<KEPT
+cat >&2 <<LEFT
 
-The container is left running so you can inspect it:
+The VM is shut down and left as it is until the next full run:
 
-  docker exec -it $CONTAINER su - $CERT_USER
+  ./certification/certify.sh --inspect       # start it and open a shell in it
   ./certification/certify.sh --verify-only   # re-check without rebuilding
-  docker rm -f $CONTAINER      # when you are done
-KEPT
-fi
+LEFT
 
 if [ "$VERIFY_ONLY" -eq 0 ] && [ "$VERIFY_STATUS" -eq 0 ]; then
   # The log's path as the shell has to be given it. The command below is there

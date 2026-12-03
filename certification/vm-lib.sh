@@ -35,6 +35,12 @@ BASE_DISK="$CERT_DIR/base.qcow2"
 BASE_VARS="$CERT_DIR/base-vars.fd"
 BASE_INFO="$CERT_DIR/base.info"
 
+# The VM a certification run makes: a clone of the base image, the clone's
+# firmware settings, and the pid of the QEMU that runs it.
+RUN_DISK="$CERT_DIR/run.qcow2"
+RUN_VARS="$CERT_DIR/run-vars.fd"
+RUN_PID_FILE="$CERT_DIR/run.pid"
+
 CERT_LOCK="$CERT_DIR/run.lock"
 
 # Take the one lock on $CERT_DIR, or stop. Everything that starts a VM or
@@ -51,6 +57,30 @@ vm_take_lock() {
   exec 9>"$CERT_LOCK"
   flock -n 9 \
     || die "A certification run, or the making of a base image, is in progress on this machine. Wait for it to end."
+}
+
+# The pid of the VM a run left running, or nothing. The pid file alone is not
+# believed: the process has to be a QEMU that was started from the run's disk.
+vm_run_pid() {
+  local pid=""
+  [ -f "$RUN_PID_FILE" ] && pid="$(cat "$RUN_PID_FILE" 2>/dev/null || true)"
+  if vm_is_running "$pid" "$RUN_DISK"; then
+    printf '%s' "$pid"
+  fi
+}
+
+# Shut a run's VM down from inside, and stop QEMU itself if that does not end
+# it.
+vm_stop_run() {
+  local pid
+  pid="$(vm_run_pid)"
+  [ -n "$pid" ] || return 0
+  vm_ssh 'sudo systemctl poweroff' </dev/null >/dev/null 2>&1 || true
+  if ! vm_wait_for_exit "$pid" 120; then
+    kill "$pid" 2>/dev/null || true
+    vm_wait_for_exit "$pid" 15 || kill -9 "$pid" 2>/dev/null || true
+  fi
+  rm -f "$RUN_PID_FILE"
 }
 
 # Stop unless this machine can run the VM. Needs die() from the caller.

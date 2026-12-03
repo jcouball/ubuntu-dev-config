@@ -86,6 +86,13 @@ chmod 700 "$CERT_DIR"
 # script would otherwise delete the first one's work directory under it.
 vm_take_lock
 
+# A VM a certification run left running holds the ssh port the check below
+# needs, and its disk is about to lose its base image.
+if [ -n "$(vm_run_pid)" ]; then
+  log "Shutting down the VM the last certification run left..."
+  vm_stop_run
+fi
+
 # Everything a run makes and does not keep.
 WORK="$CERT_DIR/prepare.tmp"
 # The pids of the processes this script starts and leaves running in the
@@ -286,6 +293,15 @@ QEMU_PID=""
 
 # --- Keep it ---------------------------------------------------------------
 
+# The disk the last certification run left is a clone of the old base image:
+# it holds only what differs from it and reads the rest from $BASE_DISK by
+# name. Over a new base image it would be a mix of two installs. So it goes
+# first, and --verify-only and --inspect then say there is no VM until the
+# next full run makes one.
+if [ -e "$RUN_DISK" ] || [ -e "$RUN_VARS" ]; then
+  echo "   Deleting the VM the last certification run left: it was a clone of the old base image." >&2
+  rm -f "$RUN_DISK" "$RUN_VARS"
+fi
 mv -f "$NEW_DISK" "$BASE_DISK"
 mv -f "$NEW_VARS" "$BASE_VARS"
 chmod 444 "$BASE_DISK" "$BASE_VARS"

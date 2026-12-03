@@ -21,10 +21,10 @@ The three are worked on together in
 [dev-config](https://github.com/jcouball/dev-config), the workspace they are
 cloned into. Issues that span more than one of them are filed there.
 
-**Status: tested in a container, not yet on the machine.** The rebuild
-procedure below runs to completion in an `ubuntu:26.04` container:
-[Certify the rebuild](#certify-the-rebuild) repeats that test. See
-[Not done yet](#not-done-yet) for what it leaves untested.
+**Status: tested in a virtual machine, not yet on the machine.** The rebuild
+procedure below runs to completion in a fresh install of Ubuntu 26.10 Desktop
+in a VM on rama: [Certify the rebuild](#certify-the-rebuild) repeats that
+test. See [Not done yet](#not-done-yet) for what it leaves untested.
 
 ## Principle: conventional Ubuntu
 
@@ -95,8 +95,9 @@ Why these:
 
 ## Rebuild from nothing
 
-On the fresh install, in a terminal on the desktop, not over ssh: the scripts
-that set the terminal font, the dock, and the mouse need the desktop session.
+On the fresh install, in a terminal on the desktop: a fresh install has no ssh
+server. The scripts that set the terminal font, the dock, and the mouse need
+the user's session bus, which a terminal there has.
 
 ```bash
 # 1. What the next command needs.
@@ -268,7 +269,7 @@ close to root access. Three things limit who gets one, the same three
   `/etc/ssh/sshd_config.d/00-rama.conf`. It allows public keys alone, so the
   account password does not open a session, and it refuses root.
 - **Keys from this repo.** chezmoi writes `~/.ssh/authorized_keys` from
-  [private_dot_ssh/private_authorized_keys](private_dot_ssh/private_authorized_keys).
+  [private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl).
   Each line must start with `restrict` or `restrict,pty`; script 09 fails the
   apply on any other.
 - **LAN and tailnet only.** ufw blocks every inbound connection except the
@@ -346,7 +347,7 @@ just restarted fails until some other connection is made to it:
 
 ### Set up a client
 
-The key is already listed in `private_dot_ssh/private_authorized_keys`, so a
+The key is already listed in `private_dot_ssh/private_authorized_keys.tmpl`, so a
 client needs only its own copy of the private half. Nothing changes on rama.
 The client is the primary development machine: set one up when a machine
 takes that role. When it gives the role up, take the key off it as
@@ -501,13 +502,14 @@ ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_rama -C id_ed25519_rama
 ```
 
 Replace the private key in the `id_ed25519_rama` item in 1Password. In a
-checkout of this repo, delete the old key line from
-`private_dot_ssh/private_authorized_keys`, then add the new one and push:
+checkout of this repo, open `private_dot_ssh/private_authorized_keys.tmpl` and
+replace rama's key line, the one after `{{- else }}`, with the line this
+prints. The line above it is the certification VM's key and stays as it is.
+Then commit and push:
 
 ```bash
-printf 'restrict,pty %s\n' "$(cat ~/.ssh/id_ed25519_rama.pub)" \
-  >> private_dot_ssh/private_authorized_keys
-git commit private_dot_ssh/private_authorized_keys -m "Replace rama's SSH key"
+printf 'restrict,pty %s\n' "$(cat ~/.ssh/id_ed25519_rama.pub)"
+git commit private_dot_ssh/private_authorized_keys.tmpl -m "Replace rama's SSH key"
 git push
 ```
 
@@ -518,7 +520,7 @@ key.
 
 ### Revoke the key
 
-Delete its line from `private_dot_ssh/private_authorized_keys` and run
+Delete its line from `private_dot_ssh/private_authorized_keys.tmpl` and run
 `chezmoi apply`. sshd reads the file on every login, so the key stops working
 at once, on every machine that holds a copy. A session the key already opened
 stays open: `loginctl list-sessions` lists them and
@@ -788,7 +790,7 @@ The keys this README describes are made or copied by hand.
 | The private half of rama's login key, `id_ed25519_rama` | 1Password, and the primary development machine: see [Remote access over SSH](#remote-access-over-ssh) |
 | The deploy key | rama alone, and not 1Password: see [Deploy key](#deploy-key) |
 
-[private_dot_ssh/private_authorized_keys](private_dot_ssh/private_authorized_keys)
+[private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl)
 holds public keys, which are safe to publish.
 
 ### If a machine is lost or stolen
@@ -919,6 +921,12 @@ day.
 release, supported for nine months, until about July 2027. Before then, move
 to 27.04 with `sudo do-release-upgrade`, run by hand.
 
+**A new release means a new base image.** The certification VM runs the
+release rama runs. After the upgrade, run
+`./certification/prepare-base-vm.sh --replace`: until then `record.sh` stops,
+because the clean machine and rama are on different releases. See
+[The base image](#the-base-image).
+
 ## Static check
 
 Every pull request to `main` has to pass a check that GitHub Actions runs on
@@ -979,26 +987,98 @@ begins with a dot, so none of the three reaches rama's home directory.
 
 ## Certify the rebuild
 
-Certification has two scripts, as in mac-dev-config:
+Certification has four scripts:
 
-- `certification/certify.sh` runs [Rebuild from nothing](#rebuild-from-nothing)
-  in a fresh `ubuntu:26.04` container, then runs `verify.sh` in it.
+- `certification/prepare-base-vm.sh` makes the base image: a fresh install of
+  the Ubuntu release rama runs, in a virtual machine.
+- `certification/certify.sh` clones the base image, runs
+  [Rebuild from nothing](#rebuild-from-nothing) in the clone, then runs
+  `verify.sh` in it.
 - `certification/verify.sh` checks a machine by its outcomes: what is
   installed, what is set, what resolves. It also runs on rama itself.
 - `certification/record.sh` records a certification as a tag on the commit,
   and moves `stable` to it.
 
-### Rebuild in a container
+All four run on rama. The VM is an amd64 guest run with KVM, which an Apple
+silicon Mac cannot do at a usable speed.
+
+### The base image
+
+The base image is the machine every run starts from: Ubuntu Desktop, of the
+release rama runs, as its installer leaves it. Make it once, and again when
+rama moves to a new release:
+
+```bash
+./certification/prepare-base-vm.sh            # make it
+./certification/prepare-base-vm.sh --replace  # make it again
+```
+
+It needs no sudo. It needs the QEMU packages and membership of the `kvm`
+group, which the rebuild provides, and a login made since that membership was
+added. It takes about 16 minutes on rama, after a download of about 6 GB the
+first time, and rama's desktop is slow while the install runs: the guest has
+4 GB of rama's 10.
+
+The script:
+
+1. Downloads the Ubuntu Desktop ISO for the release in rama's
+   `/etc/os-release`, and checks it against Ubuntu's checksum list, whose
+   signature it checks first. The ISO is kept.
+2. Makes the certification ssh key if there is none.
+3. Installs Ubuntu from the ISO into a new disk image, unattended, as
+   [certification/autoinstall.yaml](certification/autoinstall.yaml) says.
+4. Boots a throwaway clone of the result and checks it: it answers ssh, it is
+   the release rama runs, its root is ZFS, and `sudo -v` asks for no password.
+   Only then is the image kept. The base image itself is never booted.
+5. With `--replace`, deletes the VM the last run left as it puts the new
+   image in place. That VM's disk is a clone of the old image and is no use
+   over another one. `--verify-only` and `--inspect` have nothing to start
+   until the next full run.
+
+The install asks for what [Install Ubuntu](#install-ubuntu) says to choose by
+hand: the minimal desktop, no extra software, and ZFS without encryption. The
+VM has rama's layout: an EFI partition, `/boot`, swap, and `rpool`. What it
+adds is there so that a script can drive the machine with nobody at it, and is
+no part of the rebuild:
+
+- **The account is `certuser`, not `james`.** A defect that only shows for a
+  user who is not the owner shows here.
+- **An ssh server and the certification key.** A fresh install has neither.
+- **`sudo` asks `certuser` for no password.** The account is not in the `sudo`
+  group, whose rule asks for one, and has one rule of its own.
+
+Everything is kept in `~/.local/share/ubuntu-dev-config-cert`, outside the
+repo: the ISO, the base image, the VM the last run left, and the certification
+key. That is about 14 GB before a run and about 26 GB after one.
+
+**The certification key** is `id_ed25519_rama_certvm` in that directory. It
+has no passphrase, because nobody is there to type one, and it opens only the
+VM. Its public half is in
+[private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl),
+on a line written for the account `certuser` alone. The rebuild replaces
+`~/.ssh/authorized_keys`, so without that line `certify.sh` could not log in
+again to verify the machine. If the key is lost, delete `base.qcow2`, run
+`prepare-base-vm.sh`, which makes a new key and prints its public half, and
+put that in the template.
+
+**The network.** The VM is on QEMU's user-mode network, which needs no root
+and no bridge, and is reached through a port on rama's loopback address. QEMU
+is given the subnet `192.168.76.0/24`, so the VM sees rama as `192.168.76.2`.
+The rebuild's firewall admits ssh from `192.168.0.0/16` alone, so the rule is
+exercised as rama has it, and `certify.sh` can still log in after the firewall
+is on.
+
+### Rebuild in a VM
 
 ```bash
 ./certification/certify.sh                  # certify main
 ./certification/certify.sh --branch <name>  # try a branch before it merges
-./certification/certify.sh --keep           # leave the container for inspection
-./certification/certify.sh --verify-only    # re-run the checks in a kept container
+./certification/certify.sh --verify-only    # re-run the checks in the VM the last run left
+./certification/certify.sh --inspect        # start that VM and open a shell in it
 ```
 
-It needs docker and git on the machine it runs on, and changes nothing there
-apart from pulling the image and writing logs.
+It needs git, QEMU, the `kvm` group and the base image on rama, and changes
+nothing there apart from the VM's files and the logs. It can be run over ssh.
 
 A pull request does not need a certification run to merge. It needs review, and
 whatever shows the change itself works: a script run against stand-ins, a test
@@ -1016,7 +1096,7 @@ sudo -v && chezmoi update
 
 That assumes the source follows `main`. On a rama that has just been rebuilt it
 follows `stable`: see [Main and stable](#main-and-stable). A run takes about
-eight minutes on rama.
+ten minutes on rama.
 
 **What needs a run before it reaches `stable`:** anything a rebuild runs or
 reads. That is a script under `.chezmoiscripts`, one of the package lists,
@@ -1027,24 +1107,26 @@ run passed a test that no longer exists.
 **What does not:** the README, `CLAUDE.md`, `record.sh` and the files under
 `.github`. A commit that
 changes only those can sit on `main` until the next run takes it along.
-`certify.sh` is tested by the next run it makes.
+`certify.sh`, `prepare-base-vm.sh` and `autoinstall.yaml` are tested by the
+next run they make.
 
 **One run can cover several changes.** It certifies the tip of `main`, and
 everything merged since the last tag is in that commit. When a run of several
 changes fails, the logs usually name the script. If they do not, certify the
 changes one at a time with `--branch`.
 
-**To try one change in a container before it merges**, name its branch. This
-is worth the wait for a new script, where a clean machine finds what nothing
-else does. Run it once, after review, on the commit that will merge: a new
-commit on the branch means a new run. Because the checkout has to be at the
-branch's commit, make the run from a scratch clone on rama, not from the
-chezmoi source.
+**To try one change in a VM before it merges**, name its branch. This is worth
+the wait for any change to a script under `.chezmoiscripts` or to a package
+list: a clean machine finds what nothing else does, and a test of one part of
+the rebuild says nothing about the order of the whole. Run it once, after
+review, on the commit that will merge: a new commit on the branch means a new
+run. Because the checkout has to be at the branch's commit, make the run from a
+scratch clone on rama, not from the chezmoi source.
 
-The container clones the repo from GitHub, as the README's command does, and
+The VM clones the repo from GitHub, as the README's command does, and
 `verify.sh` comes from the local checkout, copied at the start of the run. So
-for a branch the script stops before starting a container unless all three of
-these hold:
+for a branch the script stops before starting a VM unless all three of these
+hold:
 
 - the branch is pushed,
 - the local checkout is at the commit the branch has on GitHub, and
@@ -1053,49 +1135,52 @@ these hold:
 The transcripts go to `certification/logs/`, which git ignores:
 `bootstrap-<stamp>[-<branch>].log`, `verify-<stamp>[-<branch>].log`, and the
 copy of `verify.sh` that produced the second. The bootstrap log ends with the
-commit and the tree the container built, what the container was, and the
-verdict. For a branch run made before a merge, put the commit, the tree and the
-verdict in the pull request.
+commit and the tree the VM built, what the VM ran, and the verdict. For a
+branch run made before a merge, put the commit, the tree and the verdict in
+the pull request.
 
 **The verdict.** CERTIFIED needs both of:
 
 - the last line `verify.sh` printed is its `VERIFY-COMPLETE` record, and the
   record counts no failed check, and
-- the commit the container built is the one GitHub named before the run
-  started.
+- the commit the VM built is the one GitHub named before the run started.
 
 The exit status of the bootstrap is reported and decides nothing. `verify.sh`
 runs whatever it was, because a script that exits 0 has proved nothing.
 
-`--verify-only` never certifies. It re-runs the checks in a container that a
-run with `--keep` left, and says whether they passed. It did not rebuild the
-container and does not know which commit it holds, so its result is for
-looking into a failure. It cannot be recorded.
+**One run at a time.** A run holds a lock until it ends, and a second run of
+any kind stops while it is held. `prepare-base-vm.sh` holds the same lock, so
+a base image is never made or replaced under a run.
 
-**What a pass does not cover.** `verify.sh` reports each of these as `SKIP`,
-and counts it as excluded:
+**The VM is left, shut down.** A run ends by shutting its VM down, whatever
+the verdict, so the guest's 4 GB of memory goes back to rama. Its disk stays
+until the next full run, which deletes it and clones the base image again. To
+look at a machine that failed, `--inspect` starts it, opens a shell in it as
+`certuser`, and shuts it down when the shell ends.
 
-- **systemd.** A container has none, so the host name, the snaps, the
-  firewall, a running sshd, a running and signed-in tailscaled and the
-  ssh-agent socket are not verified.
-- **udev.** No udevd runs in a container, so script 08 writes its rule and
-  skips the reload and the trigger. Whether the rule is in force is not
-  verified.
-- **A desktop session.** GNOME is not installed in the container, so the
-  terminal font, the dock and the mouse are not verified.
+`--verify-only` never certifies. It starts the VM the last run left, re-runs
+the checks in it, and says whether they passed. It did not rebuild the VM and
+does not know which commit it holds, so its result is for looking into a
+failure. It cannot be recorded.
 
-A run in a container on rama ends with 8 excluded. `verify.sh` on rama itself
-covers all eight.
+**What a pass does not cover.**
 
-The container has the architecture of the machine it runs on. This repo
-targets amd64: on an Apple silicon Mac the container is arm64, the amd64-only
-packages are not installed, and `verify.sh` fails on them. Certify on rama.
+- **The Tailscale sign-in.** It takes a person and a browser, so the VM is
+  never signed in. `verify.sh` reports this one check as `SKIP` for the account
+  `certuser`, and counts it as excluded. For any other account a Tailscale
+  that is not signed in is a `FAIL`. A run in the VM ends with 1 excluded, and
+  `verify.sh` on rama itself covers it.
+- **The other steps done by hand afterwards**, which
+  [Rebuild from nothing](#rebuild-from-nothing) lists. No check covers them.
+- **What the desktop shows.** The terminal font, the dock and the mouse are set
+  and read back as settings. Nobody signs in at the VM's desktop to see them.
+- **Real hardware.** The VM has QEMU's devices, not rama's.
 
 The script's header names each place it departs from the README's procedure:
-it makes a user first, because the image has only root; it answers the host
-name question with `--promptString`; and it always names the branch it
-clones, `main` or the one given with `--branch`, where the README's command
-names `stable`.
+the account is `certuser`, and the commands are run over ssh with nobody signed
+in at the desktop; it answers the host name question with `--promptString`;
+and it always names the branch it clones, `main` or the one given with
+`--branch`, where the README's command names `stable`.
 
 ### Main and stable
 
@@ -1191,6 +1276,7 @@ unless all of these hold:
 - the run was CERTIFIED,
 - the commit to certify is on `main` and has no `certified/` tag yet,
 - `stable` is a commit of `main`,
+- the clean machine ran the Ubuntu release rama runs,
 - its tree is the tree the clean machine built,
 - the `verify.sh` that checked the clean machine is the one at that commit,
 - the chezmoi source on rama is at that commit, with nothing uncommitted, both
@@ -1227,10 +1313,10 @@ git tag -n99 -l 'certified/*'                             # all of them, with re
 ```text
 Certified 1a2b3c4 on 2026-11-24
 
-Clean-machine result: 52 passed, 0 failed, 0 warnings, 6 excluded
-Real-hardware result: 63 passed, 0 failed, 0 warnings, 0 excluded
+Clean-machine result: 72 passed, 0 failed, 0 warnings, 1 excluded
+Real-hardware result: 73 passed, 0 failed, 0 warnings, 0 excluded
 
-Machine:      container, ubuntu:26.04, x86_64
+Machine:      VM, Ubuntu 26.10, x86_64
 Host:         rama, Ubuntu 26.10
 Built from:   main
 Tree:         <the tree of the commit>
@@ -1238,10 +1324,10 @@ Tree:         <the tree of the commit>
 
 A tag that exists always means both halves: the rebuild in a clean machine,
 and `verify.sh` on rama with the same commit applied. `Machine` says what the
-clean machine was, and `Host` what rama runs. They are not the same release
-today: the container is `ubuntu:26.04` and rama runs 26.10. While the clean
-machine is a container, the six things under "What a pass does not cover" were
-checked on rama alone, and the tag says so by naming the container.
+clean machine was, and `Host` what rama runs. `record.sh` stops unless the two
+are the same release. A tag from before 2026-12 names a container on its
+`Machine` line: those runs could not check systemd, udev, the firewall, the
+snaps or the desktop settings, which were checked on rama alone.
 
 What changed between two certifications is in the commits between their tags:
 `git log <older tag>..<newer tag>`. A tag has one more line, `Triggered by:`,
@@ -1273,7 +1359,7 @@ are not repeated in the script.
 
 Each check prints one line: `PASS`, `FAIL`, `WARN` or `SKIP`. `WARN` means
 something unexpected that is worth a look. `SKIP` means the machine cannot have
-the thing at all, as a container cannot have a desktop. The last line is
+the thing at all, as the certification VM cannot be signed in to Tailscale. The last line is
 `VERIFY-COMPLETE` with the four counts, and the exit status is 1 if any check
 failed.
 
@@ -1307,19 +1393,16 @@ the headers the `pg` gem builds against.
 
 ## Not done yet
 
-- **A rebuild of rama.** The procedure has run to completion in a container.
-  A container has no systemd, no udevd and no desktop session, so the host
-  name, snap, firewall, terminal font, dock and mouse steps skipped
-  themselves, sshd was not reloaded, and the udev rule was written but not
-  loaded. `verify.sh` checks the outcome of every one of those on rama as it
-  stands, but rama has not been rebuilt from nothing by these scripts.
-- **A real topgrade run.** `topgrade --dry-run` in the container printed the
-  commands listed under [Updates](#updates). It has not been run for real.
+- **A rebuild of rama.** The procedure has run to completion in a fresh
+  install of Ubuntu 26.10 Desktop in a VM, with every script doing its work,
+  and `verify.sh` checks the outcome on rama as it stands. rama itself has not
+  been rebuilt from nothing by these scripts, and the VM has QEMU's devices,
+  not rama's.
+- **A real topgrade run.** `topgrade --dry-run` printed the commands listed
+  under [Updates](#updates). It has not been run for real.
 - **GitHub rate limits.** mise asks the GitHub API for release information.
-  The container run did not hit the unauthenticated limit. If a rebuild does,
-  set `GITHUB_TOKEN` and run `chezmoi apply` again.
-- **A snap install.** The container has no snapd, so script 06 has only run
-  there with a stand-in `snap` command.
+  The certification runs did not hit the unauthenticated limit. If a rebuild
+  does, set `GITHUB_TOKEN` and run `chezmoi apply` again.
 - **More GUI applications.** VS Code, 1Password, Chrome, Slack, Warp, and
   Typora are installed. Zoom, Discord, Synology Drive, and GitButler publish a
   deb with no apt repository; each needs a source chosen (snap, or a pinned

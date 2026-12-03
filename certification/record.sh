@@ -42,6 +42,7 @@
 #   - the run was not CERTIFIED
 #   - the commit is not on origin/main, or already has a certified/ tag
 #   - stable holds a commit that is not a commit of main
+#   - the clean machine did not run the Ubuntu release this machine runs
 #   - the tree of the commit is not the tree the clean machine built
 #   - the verify.sh that checked the clean machine is not the commit's
 #   - the chezmoi source on rama is at another commit, or has uncommitted
@@ -93,7 +94,7 @@ done
 
 # The machines whose verify.sh result a tag may record: the ones this repo
 # configures, which is rama alone. Anything else is a machine this repo was
-# never applied to as itself, such as the certification container, and its
+# never applied to as itself, such as the certification VM, and its
 # result is not a real-hardware one.
 RECORD_HOSTS=("rama")
 
@@ -184,6 +185,7 @@ BUILT_BRANCH="$(built 'Branch:')"
 BUILT_COMMIT="$(built 'Commit:')"
 BUILT_TREE="$(built 'Tree:')"
 MACHINE="$(built 'Machine:')"
+MACHINE_RELEASE="$(built 'Release:')"
 VERIFY_LOG_NAME="$(built 'Verify log:')"
 
 [ -n "$VERDICT" ] \
@@ -195,6 +197,21 @@ VERIFY_LOG_NAME="$(built 'Verify log:')"
   || die "$(basename "$BOOTSTRAP_LOG") does not name the commit and the tree the clean machine built."
 [ -n "$BUILT_BRANCH" ] || die "$(basename "$BOOTSTRAP_LOG") does not name the branch the clean machine built."
 [ -n "$MACHINE" ] || die "$(basename "$BOOTSTRAP_LOG") does not describe the clean machine."
+
+# The clean machine has to run the Ubuntu release this machine runs, or the
+# rebuild was proved on a release rama does not have. The base image is made
+# for rama's release and is left behind when rama is upgraded: this is where
+# that shows.
+# shellcheck source=/dev/null
+HOST_RELEASE="$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_ID:-}")"
+[ -n "$HOST_RELEASE" ] || die "Could not read this machine's release from /etc/os-release."
+[ -n "$MACHINE_RELEASE" ] \
+  || die "$(basename "$BOOTSTRAP_LOG") does not name the release the clean machine ran.
+   The run was made by a certify.sh from before the certification VM."
+[ "$MACHINE_RELEASE" = "$HOST_RELEASE" ] \
+  || die "The clean machine ran Ubuntu $MACHINE_RELEASE, and this machine runs $HOST_RELEASE.
+   Make a base image for $HOST_RELEASE (./certification/prepare-base-vm.sh --replace),
+   then certify again."
 
 # The verify log is named in the bootstrap log, and is looked for beside it.
 case "$VERIFY_LOG_NAME" in

@@ -1,7 +1,8 @@
 # Public keys allowed to log in to rama over SSH as james.
 #
 # chezmoi writes this file to ~/.ssh/authorized_keys, the only key file sshd
-# reads (sshd-rama.conf). Deleting a line and applying revokes that key.
+# reads (sshd-rama.conf), from private_dot_ssh/private_authorized_keys.tmpl.
+# Deleting a line there and applying revokes that key.
 #
 # PUBLIC KEYS ONLY. This repo is public. The private half is in 1Password and
 # on the primary development machine, and is never committed anywhere.
@@ -24,5 +25,14 @@
 #
 # The options must be exactly `restrict` or `restrict,pty`. Script 09 fails the
 # apply to name any other line, and warns while this file has no key line.
-
+{{ if eq .chezmoi.username "certuser" }}
+# The certification VM. certify.sh logs in with this key before the apply and
+# again after it, so the key prepare-base-vm.sh installed has to survive the
+# apply. Its private half is on rama, has no passphrase and opens nothing else:
+# this line is written for the account `certuser` only, which rama does not
+# have, and rama's own key is left out, so the key that opens rama does not
+# open the VM.
+restrict,pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDhsbQY9AWdl+CEqCpVP4qUrc+W4ZmgTMyFgfEWPZdin id_ed25519_rama_certvm
+{{- else }}
 restrict,pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOlx1N/RjnFh+GrLrLNGyYp2Sc4zjwFqYkDcjsc8J9CO id_ed25519_rama
+{{- end }}
