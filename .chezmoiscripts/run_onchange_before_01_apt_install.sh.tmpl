@@ -60,12 +60,14 @@ fi
 # group. Membership takes effect at the next login. `id -nG <name>` reads the
 # group database, so a second apply before that login does not add it again.
 # The udev package makes the group, and apt-packages.txt lists it, so the group
-# is there by now.
+# is there by now. The groups are read whole and then searched, never piped
+# into grep -q, which under pipefail can fail on a match.
+user_groups="$(id -nG "$(id -un)" | tr ' ' '\n')"
 if ! getent group kvm >/dev/null; then
   echo "❌ There is no kvm group. The udev package makes it, and udev is in" >&2
   echo "   apt-packages.txt: see why it did not." >&2
   exit 1
-elif ! id -nG "$(id -un)" | tr ' ' '\n' | grep -qx kvm; then
+elif ! grep -qx kvm <<<"$user_groups"; then
   echo ">> Adding $(id -un) to the kvm group..."
   sudo usermod -aG kvm "$(id -un)"
 fi
