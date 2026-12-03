@@ -1,0 +1,56 @@
+#cloud-config
+#
+# The unattended install that makes the certification base image.
+# prepare-base-vm.sh hands this to the Ubuntu Desktop installer, with the
+# @PUBLIC_KEY@ value filled in.
+#
+# It asks for what rama's own install chose, as /var/log/installer/telemetry
+# on rama records it: the minimal desktop ("Minimal": true), no third-party
+# codecs or drivers ("RestrictedAddons": false), and the installer's ZFS layout
+# ("PartitionMethod": "use_zfs"). Everything not named here is the installer's
+# default.
+#
+# What it adds, which a person installing rama does by hand or not at all, is
+# host-side plumbing so that certify.sh can drive the machine unattended. None
+# of it is part of the rebuild being certified:
+#
+#   - the account is certuser, not james, so the rebuild is proved for a user
+#     who is not the owner
+#   - an ssh server and the certification key, because nobody is at the screen
+#   - passwordless sudo, because nobody is there to type a password
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  timezone: America/Los_Angeles
+  source:
+    id: ubuntu-desktop-minimal
+  codecs:
+    install: false
+  drivers:
+    install: false
+  storage:
+    layout:
+      name: zfs
+  ssh:
+    install-server: true
+    allow-pw: false
+  # The account, in place of the installer's `identity` section. The installer
+  # puts the user it makes in the sudo group, whose rule in /etc/sudoers asks
+  # for a password, and `sudo -v`, which the README's command starts with, asks
+  # for one unless every rule that applies to the user is NOPASSWD. So this
+  # account has the installer's groups without sudo, and one rule of its own.
+  # It has no password at all: ssh takes the key alone.
+  user-data:
+    hostname: certvm
+    users:
+      - name: certuser
+        gecos: Certification
+        shell: /bin/bash
+        lock_passwd: true
+        groups: [adm, cdrom, dip, lpadmin, lxd, plugdev, users]
+        sudo: 'ALL=(ALL) NOPASSWD:ALL'
+        ssh_authorized_keys:
+          - '@PUBLIC_KEY@'
+  shutdown: poweroff
