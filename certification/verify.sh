@@ -251,6 +251,18 @@ else
   bad "apt-packages.txt not found" "$SRC/apt-packages.txt"
 fi
 
+# Script 01 adds the user to the kvm group. `id -nG <name>` reads the group
+# database, so this is true before the next login makes it take effect. udev
+# makes the group, so a machine without udev, such as a container, has none.
+kvm_user="$(id -un)"
+if ! getent group kvm >/dev/null 2>&1; then
+  excluded "kvm group membership not verified" "there is no kvm group here: udev makes it, and udev is not installed"
+elif has_line "$(id -nG "$kvm_user" | tr ' ' '\n')" kvm; then
+  ok "$kvm_user is in the kvm group"
+else
+  bad "$kvm_user is not in the kvm group" "script 01 adds it: sudo usermod -aG kvm $kvm_user"
+fi
+
 # The vendor repositories and their packages are named only in script 03, so
 # they are read out of it. If the script's shape changes and nothing can be
 # read, that is a FAIL here, not a quiet pass over an empty list.

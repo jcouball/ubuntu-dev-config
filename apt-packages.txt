@@ -68,6 +68,17 @@ default-jdk
 # Services
 redis-server
 
+# QEMU, for the virtual machine the rebuild is to be certified in
+# (jcouball/ubuntu-dev-config issue 14). qemu-system-x86 runs the guest with
+# KVM. qemu-utils has qemu-img, which makes the base image and each run's
+# clone of it. ovmf is the UEFI firmware the guest boots with. xorriso reads
+# files out of an ISO image, which an unattended install from the Ubuntu ISO
+# needs. Script 01 adds the user to the kvm group.
+qemu-system-x86
+qemu-utils
+ovmf
+xorriso
+
 # Command-line tools
 btop
 cloc

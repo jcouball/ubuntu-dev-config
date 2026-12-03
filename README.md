@@ -136,8 +136,8 @@ Afterwards, by hand:
    [Set up a client](#set-up-a-client).
 2. Sign in to Tailscale, so rama can be reached from outside the LAN: see
    [Tailscale](#tailscale).
-3. Log out and back in so the login shell change and the `docker` group
-   membership take effect.
+3. Log out and back in so the login shell change and the `docker` and `kvm`
+   group memberships take effect.
 4. Log into 1Password.
 5. Sign in to mail in Thunderbird, and set View > Layout to Classic View.
 6. Run `claude` to sign in. Run `gh auth login` only if rama is the primary
@@ -807,7 +807,7 @@ Script 13 is `run_`, and runs on every apply.
 | Script | What it does | Re-runs when |
 | --- | --- | --- |
 | `before_00_set_host_name` | `hostnamectl set-hostname`, and fixes `/etc/hosts` | the host name answer changes |
-| `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running | `apt-packages.txt` changes |
+| `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running; adds the user to the `kvm` group, and skips that where there is no such group | `apt-packages.txt` changes |
 | `before_02_set_login_shell` | Makes zsh the login shell | the script changes |
 | `before_03_vendor_apt_repositories` | Registers eleven vendor apt repositories and installs their packages; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
 | `after_04_mise_install` | `mise install`, then verifies nothing declared is missing | the mise config changes |
@@ -1080,12 +1080,13 @@ and counts it as excluded:
   ssh-agent socket are not verified.
 - **udev.** No udevd runs in a container, so script 08 writes its rule and
   skips the reload and the trigger. Whether the rule is in force is not
-  verified.
+  verified. udev is also what makes the `kvm` group, so script 01 skips adding
+  the user to it, and the membership is not verified.
 - **A desktop session.** GNOME is not installed in the container, so the
   terminal font, the dock and the mouse are not verified.
 
-A run in a container on rama ends with 8 excluded. `verify.sh` on rama itself
-covers all eight.
+A run in a container on rama ends with 9 excluded. `verify.sh` on rama itself
+covers all nine.
 
 The container has the architecture of the machine it runs on. This repo
 targets amd64: on an Apple silicon Mac the container is arm64, the amd64-only
