@@ -70,6 +70,7 @@ test. See [Not done yet](#not-done-yet) for what it leaves untested.
   - [Static check](#static-check): what a pull request has to pass, and what that does not show
   - [Certification](#certification): why the rebuild is tested in a VM, and what a pass leaves untested
   - [Secrets](#secrets)
+  - [Deliberately not managed](#deliberately-not-managed)
   - [Differences from mac-dev-config](#differences-from-mac-dev-config)
   - [Not done yet](#not-done-yet)
 
@@ -1576,6 +1577,36 @@ The steps for a lost or stolen machine, and for a drive or a machine that
 leaves the house for repair, sale or recycling, are in the 1Password secure
 note "Lost or stolen machine, and drive disposal". They are not here because
 this repo is public.
+
+## Deliberately not managed
+
+Each of these is left out on purpose. The linked section has the detail.
+
+- **Secrets and keys.** No secret is in this repo, and no template reads
+  1Password. The private half of rama's login key is kept in 1Password and on
+  the primary development machine, and the deploy key is made by hand on rama:
+  see [Secrets](#secrets).
+- **VS Code settings.** Settings Sync carries them, and is turned on by hand
+  after a rebuild. The repo declares only which extensions are installed, in
+  [vscode-extensions.txt](vscode-extensions.txt).
+- **Warp's settings.** The repo installs Warp and manages none of its
+  settings. Warp does not sync or restore its terminal font, so setting it is
+  one of the steps by hand in [Rebuild from nothing](#rebuild-from-nothing).
+- **Desktop settings, apart from three.** The repo sets the dock, the font of
+  the Ptyxis terminal, and natural scrolling for the mouse wheel:
+  [Scripts](#scripts) lists the three scripts. Every other GNOME setting is as
+  Ubuntu ships it, or set by hand.
+- **The tailnet's access rules.** They are set in Tailscale's admin console
+  and allow every machine on the tailnet to reach every other:
+  see [Tailscale](#tailscale).
+- **Signing in to Tailscale.** It needs a person and a browser. The repo
+  installs the package and checks that the daemon is running:
+  [Tailscale](#tailscale) has the step by hand.
+- **Per-project dependencies.** A project's Gemfile, `package.json`, and its
+  own `mise.toml` or `.tool-versions` belong to that project's repo.
+- **Uninstalling.** chezmoi installs what a list gains and removes nothing
+  when a list loses a line: see
+  [Uninstall a package or tool](#uninstall-a-package-or-tool).
 
 ## Differences from mac-dev-config
 
