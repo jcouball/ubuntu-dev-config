@@ -26,31 +26,52 @@ procedure below runs to completion in a fresh install of Ubuntu 26.10 Desktop
 in a VM on rama: [Re-certify the rebuild](#re-certify-the-rebuild) repeats that
 test. See [Not done yet](#not-done-yet) for what it leaves untested.
 
-## Principle: conventional Ubuntu
+## Contents
 
-rama is set up the way an Ubuntu administrator would expect. Software comes
-from the first of these sources that has it:
-
-1. **The Ubuntu archive, with `apt`.** This is the default for everything.
-2. **The vendor's own apt repository**, when the archive lacks the software or
-   carries a version too old to use.
-3. **mise**, only for what neither of the first two provides: language
-   runtimes at pinned versions, and command-line tools with no apt package.
-4. **snap**, only for GUI applications that none of the first three provides.
-
-Being conventional takes priority over matching the Mac. Where the two
-conflict, rama follows Ubuntu practice and accepts that the commands differ
-from `neuromancer`. The Mac uses Homebrew and asdf; rama uses neither.
-
-Two consequences of the principle:
-
-- **No Homebrew.** It works on Linux, but it is not how Ubuntu machines are
-  managed, and it installs its own copies of libraries that builds can pick up
-  by accident.
-- **No snap for command-line tools.** Snap puts commands in `/snap/bin`, which
-  only login shells have on `PATH`, so `ssh rama 'some-tool'` would not find
-  them. Snaps also update on their own schedule. Snap is acceptable for GUI
-  applications.
+- **Do something**
+  - [Install Ubuntu](#install-ubuntu): what to choose in the installer
+  - [Rebuild from nothing](#rebuild-from-nothing): the emergency procedure
+  - [Playbooks](#playbooks): everyday tasks
+    - [Install a package or tool](#install-a-package-or-tool)
+    - [Uninstall a package or tool](#uninstall-a-package-or-tool)
+    - [Upgrade a language version](#upgrade-a-language-version)
+    - [Install a Ruby for one test run](#install-a-ruby-for-one-test-run)
+    - [Install a VS Code extension](#install-a-vs-code-extension)
+    - [Change the dock](#change-the-dock)
+    - [Add a dock icon for a web page](#add-a-dock-icon-for-a-web-page)
+    - [Update everything](#update-everything)
+    - [Find out what drifted](#find-out-what-drifted)
+    - [Main and stable](#main-and-stable)
+      - [The hooks](#the-hooks)
+    - [Re-certify the rebuild](#re-certify-the-rebuild)
+      - [Record a run and move stable](#record-a-run-and-move-stable)
+      - [The certified run](#the-certified-run)
+    - [The base image](#the-base-image)
+- **Understand it**
+  - [Principle: conventional Ubuntu](#principle-conventional-ubuntu)
+  - [The stack](#the-stack): what installs what, and where it is declared
+  - [Repository layout](#repository-layout): every file, and the scripts in the order chezmoi runs them
+  - [Which shell](#which-shell)
+  - [Remote access over SSH](#remote-access-over-ssh): key-only logins from the LAN and the tailnet
+    - [Tailscale](#tailscale)
+    - [Rex](#rex)
+    - [Set up a client](#set-up-a-client)
+    - [Connect from rama to another machine](#connect-from-rama-to-another-machine)
+    - [Replace a key](#replace-a-key)
+    - [Revoke a key](#revoke-a-key)
+    - [Change the primary development machine](#change-the-primary-development-machine)
+    - [Open a port](#open-a-port)
+    - [Close a port](#close-a-port)
+    - [Change sshd's settings](#change-sshds-settings)
+  - [Deploy key](#deploy-key): how a push from an ssh session authenticates
+  - [Updates](#updates): what upgrades what, and when
+- **Why it is the way it is**
+  - [Ownership decisions](#ownership-decisions)
+  - [Static check](#static-check): what a pull request has to pass, and what that does not show
+  - [Certification](#certification): why the rebuild is tested in a VM, and what a pass leaves untested
+  - [Secrets](#secrets)
+  - [Differences from mac-dev-config](#differences-from-mac-dev-config)
+  - [Not done yet](#not-done-yet)
 
 ## Install Ubuntu
 
@@ -161,7 +182,449 @@ chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi 
 
 [Main and stable](#main-and-stable) says why.
 
-## What installs what
+## Playbooks
+
+### Install a package or tool
+
+Check the sources in order:
+
+1. `apt-cache policy name`. If Ubuntu has a usable version, add the name to
+   `apt-packages.txt`.
+2. If the vendor publishes an apt repository, add an `add_repository` line and
+   the package name to script 03.
+3. Otherwise add it to `dot_config/mise/config.toml`. `mise registry | grep
+   name` shows whether mise knows it.
+4. For a GUI application that none of those has, add it to
+   `snap-packages.txt`. `snap info name` shows who publishes the snap.
+
+Then `chezmoi apply`.
+
+### Uninstall a package or tool
+
+Delete the line that installs it, then uninstall by hand (`sudo apt-get remove
+name`, `mise uninstall name`, or `sudo snap remove name`). No script
+uninstalls.
+
+### Upgrade a language version
+
+Edit the version in `dot_config/mise/config.toml`, then `chezmoi apply`.
+
+### Install a Ruby for one test run
+
+To test on a Ruby that is not installed, run `mise install ruby@3.3`. It
+installs beside the others and changes no default. See the note on
+`mise prune` under [Updates](#updates).
+
+### Install a VS Code extension
+
+Add its id to `vscode-extensions.txt`, then `chezmoi apply`.
+
+### Change the dock
+
+Pin, unpin, or reorder in the dock itself, and change its settings in Settings > Ubuntu Desktop > Dock. Then run `dock-capture`, which
+rewrites `dock-favorites.txt` and `dock-settings.txt` from the live dock, and
+commit. `chezmoi status` does not report a dock changed by hand, and the next
+apply that runs script 11 puts the dock back the way the lists have it.
+Editing the lists and running `chezmoi apply` works too.
+
+### Add a dock icon for a web page
+
+Copy `dot_local/share/private_applications/glinet.desktop` under a new name and
+change `Name`, the URL in `Exec`, `Icon`, and `StartupWMClass`. Put a PNG icon
+named after the `Icon` value in `dot_local/share/icons/hicolor/SIZE/apps/`,
+where `SIZE` is the image's size, such as `256x256`. Add the launcher's file
+name to `dock-favorites.txt`, then `chezmoi apply`.
+
+### Update everything
+
+Run `topgrade`. See [Updates](#updates).
+
+### Find out what drifted
+
+Two commands compare the files chezmoi manages with the repo:
+
+```bash
+chezmoi status
+chezmoi diff
+```
+
+`verify.sh` is the stronger check: it looks at outcomes, not files. On rama,
+in a terminal:
+
+```bash
+sudo -v && ./certification/verify.sh
+```
+
+`sudo -v` first, because sshd's effective settings and the firewall's rules
+can only be read as root. Without it those two checks print `WARN` and the
+rest run. Nothing is skipped on rama: a clean run ends with 0 warnings and
+0 excluded.
+
+What `verify.sh` expects comes from the chezmoi source directory on the machine
+it runs on: the package lists, the firewall rules, the dock, the sshd settings.
+So a machine is checked against the commit it was built from, and those files
+are not repeated in the script.
+
+Each check prints one line: `PASS`, `FAIL`, `WARN` or `SKIP`. `WARN` means
+something unexpected that is worth a look. `SKIP` means the machine cannot have
+the thing at all, as the certification VM cannot be signed in to Tailscale. The last line is
+`VERIFY-COMPLETE` with the four counts, and the exit status is 1 if any check
+failed.
+
+### Main and stable
+
+A change merges to `main`. A rebuild clones `stable`. Between the two is a
+certification.
+
+| Branch | Holds | Moved by |
+| --- | --- | --- |
+| `main` | every merged change, certified or not | a pull request |
+| `stable` | the last commit that was certified | `certification/record.sh`, and nothing else |
+
+`main` is often ahead of `stable`, and that is the normal state, not a fault:
+several changes can merge and be certified together.
+
+```bash
+git fetch origin
+git log --oneline origin/stable..origin/main    # merged, not yet certified
+```
+
+rama's own chezmoi source follows `main`, not `stable`. It is the one machine
+this repo configures, so it is where the configuration is changed, and the
+second half of a certification is `verify.sh` passing on it: it has to take a
+commit before the commit can be certified. `stable` is for
+[Rebuild from nothing](#rebuild-from-nothing).
+
+A rama that has just been rebuilt is the exception: its source is on `stable`,
+which is what the rebuild cloned. `chezmoi update` there keeps following
+`stable`, and `record.sh` stops on a source that follows `stable` and says so.
+Put the source on `main` before certifying or changing anything:
+
+```bash
+chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi update
+```
+
+A ruleset stops `stable` being deleted or moved backwards. Nothing on GitHub
+can check that a commit pushed to it was certified. `record.sh` is what keeps
+that true: it moves `stable` only to a commit it has just tagged, in the same
+push as the tag.
+
+mac-dev-config has two machines and so two roles, one following `stable`. Its
+README describes them.
+
+#### The hooks
+
+That leaves one accident GitHub accepts: a commit made in a source that has
+`stable` checked out, as a rama that has just been rebuilt does, and then
+pushed. Two git hooks in `.githooks/` stop it in the clone. They are the same
+two as in mac-dev-config:
+
+| Hook | Stops | Lets through |
+| --- | --- | --- |
+| `pre-commit` | a commit while `main` or `stable` is checked out | any other branch, and a detached `HEAD`, which is what a rebase commits with |
+| `pre-push` | a push to `stable`, from any local branch, of a commit with no `certified/` tag | a commit that has the tag in this clone or gets it in the same push, which is what `record.sh` pushes |
+
+git runs a versioned hook only in a clone whose `core.hooksPath` names the
+directory. Script 13 sets that in the chezmoi source on every apply, and
+`verify.sh` checks it. `clone-repos.sh` in
+[dev-config](https://github.com/jcouball/dev-config) sets it in a working
+clone. In any other clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hooks are a guard against accidents, not a control. Each lives in one
+clone, and `--no-verify` skips it. The rulesets are the control.
+
+### Re-certify the rebuild
+
+```bash
+./certification/certify.sh                  # certify main
+./certification/certify.sh --branch <name>  # try a branch before it merges
+./certification/certify.sh --verify-only    # re-run the checks in the VM the last run left
+./certification/certify.sh --inspect        # start that VM and open a shell in it
+```
+
+It needs git, QEMU, the `kvm` group and the base image on rama, and changes
+nothing there apart from the VM's files and the logs. It can be run over ssh.
+
+A pull request does not need a certification run to merge. It needs review, and
+whatever shows the change itself works: a script run against stand-ins, a test
+of the logic, an apply in a scratch directory. The pull request says what was
+done.
+
+Certify `main` when there is something on it that a rebuild should get. On
+rama, in the chezmoi source, with `main` applied there first:
+
+```bash
+cd "$(chezmoi source-path)"
+sudo -v && chezmoi update
+./certification/certify.sh
+```
+
+That assumes the source follows `main`. On a rama that has just been rebuilt it
+follows `stable`: see [Main and stable](#main-and-stable). A run takes about
+ten minutes on rama.
+
+**What needs a run before it reaches `stable`:** anything a rebuild runs or
+reads. That is a script under `.chezmoiscripts`, one of the package lists,
+`.chezmoi.toml.tmpl`, `.chezmoiignore`, a managed config file, and `verify.sh`.
+A tightened check counts exactly as a changed script does, because the previous
+run passed a test that no longer exists.
+
+**What does not:** the README, `CLAUDE.md`, `record.sh` and the files under
+`.github`. A commit that
+changes only those can sit on `main` until the next run takes it along.
+`certify.sh`, `prepare-base-vm.sh` and `autoinstall.yaml` are tested by the
+next run they make.
+
+**One run can cover several changes.** It certifies the tip of `main`, and
+everything merged since the last tag is in that commit. When a run of several
+changes fails, the logs usually name the script. If they do not, certify the
+changes one at a time with `--branch`.
+
+**To try one change in a VM before it merges**, name its branch. This is worth
+the wait for any change to a script under `.chezmoiscripts` or to a package
+list: a clean machine finds what nothing else does, and a test of one part of
+the rebuild says nothing about the order of the whole. Run it once, after
+review, on the commit that will merge: a new commit on the branch means a new
+run. Because the checkout has to be at the branch's commit, make the run from a
+scratch clone on rama, not from the chezmoi source.
+
+The VM clones the repo from GitHub, as the README's command does, and
+`verify.sh` comes from the local checkout, copied at the start of the run. So
+for a branch the script stops before starting a VM unless all three of these
+hold:
+
+- the branch is pushed,
+- the local checkout is at the commit the branch has on GitHub, and
+- `certification/verify.sh` has no uncommitted changes.
+
+The transcripts go to `certification/logs/`, which git ignores:
+`bootstrap-<stamp>[-<branch>].log`, `verify-<stamp>[-<branch>].log`, and the
+copy of `verify.sh` that produced the second. The bootstrap log ends with the
+commit and the tree the VM built, what the VM ran, and the verdict. For a
+branch run made before a merge, put the commit, the tree and the verdict in
+the pull request.
+
+**The verdict.** CERTIFIED needs both of:
+
+- the last line `verify.sh` printed is its `VERIFY-COMPLETE` record, and the
+  record counts no failed check, and
+- the commit the VM built is the one GitHub named before the run started.
+
+The exit status of the bootstrap is reported and decides nothing. `verify.sh`
+runs whatever it was, because a script that exits 0 has proved nothing.
+
+**One run at a time.** A run holds a lock until it ends, and a second run of
+any kind stops while it is held. `prepare-base-vm.sh` holds the same lock, so
+a base image is never made or replaced under a run.
+
+**The VM is left, shut down.** A run ends by shutting its VM down, whatever
+the verdict, so the guest's 4 GB of memory goes back to rama. Its disk stays
+until the next full run, which deletes it and clones the base image again. To
+look at a machine that failed, `--inspect` starts it, opens a shell in it as
+`certuser`, and shuts it down when the shell ends.
+
+`--verify-only` never certifies. It starts the VM the last run left, re-runs
+the checks in it, and says whether they passed. It did not rebuild the VM and
+does not know which commit it holds, so its result is for looking into a
+failure. It cannot be recorded.
+
+[What certification cannot cover](#what-certification-cannot-cover) lists
+what a pass leaves untested.
+
+The script's header names each place it departs from the README's procedure:
+the account is `certuser`, and the commands are run over ssh with nobody signed
+in at the desktop; it answers the host name question with `--promptString`;
+and it always names the branch it clones, `main` or the one given with
+`--branch`, where the README's command names `stable`.
+
+#### Record a run and move stable
+
+A run gives the clean-machine result only. To record it, on rama, in the
+chezmoi source:
+
+```bash
+cd "$(chezmoi source-path)"
+sudo -v && chezmoi update       # after the merge, for a branch run
+./certification/record.sh       # --dry-run shows the tag and makes nothing
+```
+
+`record.sh` reads the logs beside it, which is right for a run of `main` made
+in the chezmoi source. A branch run is made in a scratch clone, and its logs
+are there. Give that run's bootstrap log, as the end of the run prints it:
+
+```bash
+./certification/record.sh --log ~/<scratch clone>/certification/logs/bootstrap-<stamp>-<branch>.log
+```
+
+The verify log and the copy of `verify.sh` are found beside the log named.
+
+`record.sh` reads the clean-machine result from the run's logs, then stops
+unless all of these hold:
+
+- this machine is rama,
+- the run was CERTIFIED,
+- the commit to certify is on `main` and has no `certified/` tag yet,
+- `stable` is a commit of `main`,
+- the clean machine ran the Ubuntu release rama runs,
+- its tree is the tree the clean machine built,
+- the `verify.sh` that checked the clean machine is the one at that commit,
+- the chezmoi source on rama is at that commit, with nothing uncommitted, both
+  before `verify.sh` runs and after it,
+- the tag and `stable` can be pushed from this session, and
+- `verify.sh` passes on rama with 0 warnings and 0 excluded, which is the
+  real-hardware half. A warning or an excluded check there is a check that was
+  not made.
+
+It asks for the sudo password, because `verify.sh` reads sshd's settings and
+the firewall's rules as root. So it needs a terminal: over ssh, use `ssh -t`.
+
+It then shows the tag, creates it on the commit, and pushes the tag and
+`stable` together: both arrive or neither does. The push uses the
+[deploy key](#deploy-key). It certifies the tip of `main` unless `--commit`
+names another commit, and reads the newest full run unless `--log` names
+another bootstrap log. An older commit recorded with `--commit` gets its tag
+and leaves `stable` where it is. If the trees differ, certify `main` and
+record that run.
+
+Nothing is committed, so no pull request is needed to record a certification.
+
+#### The certified run
+
+Each certification is an annotated tag on the commit it certifies, named
+`certified/<date>-<short commit>`. The tag's message holds the result:
+
+```bash
+git fetch --tags
+git tag -l 'certified/*' --sort=-creatordate | head -1    # the latest
+git tag -n99 -l 'certified/*'                             # all of them, with results
+```
+
+```text
+Certified 1a2b3c4 on 2026-11-24
+
+Clean-machine result: 72 passed, 0 failed, 0 warnings, 1 excluded
+Real-hardware result: 73 passed, 0 failed, 0 warnings, 0 excluded
+
+Machine:      VM, Ubuntu 26.10, x86_64
+Host:         rama, Ubuntu 26.10
+Built from:   main
+Tree:         <the tree of the commit>
+```
+
+A tag that exists always means both halves: the rebuild in a clean machine,
+and `verify.sh` on rama with the same commit applied. `Machine` says what the
+clean machine was, and `Host` what rama runs. `record.sh` stops unless the two
+are the same release. A tag from before 2026-12 names a container on its
+`Machine` line: those runs could not check systemd, udev, the firewall, the
+snaps or the desktop settings, which were checked on rama alone.
+
+What changed between two certifications is in the commits between their tags:
+`git log <older tag>..<newer tag>`. A tag has one more line, `Triggered by:`,
+when `record.sh` was given `--reason "<one line>"`. That is for a trigger no
+commit records: an Ubuntu upgrade, a new image, or a second run of a commit
+that has not changed.
+
+The tags are not signed. A ruleset on `certified/*` stops one being deleted or
+moved, so a record cannot change after it is made. To correct a wrong tag,
+turn the ruleset off first, on purpose.
+
+### The base image
+
+The base image is the machine every run starts from: Ubuntu Desktop, of the
+release rama runs, as its installer leaves it. Make it once, and again when
+rama moves to a new release:
+
+```bash
+./certification/prepare-base-vm.sh            # make it
+./certification/prepare-base-vm.sh --replace  # make it again
+```
+
+It needs no sudo. It needs the QEMU packages and membership of the `kvm`
+group, which the rebuild provides, and a login made since that membership was
+added. It takes about 16 minutes on rama, after a download of about 6 GB the
+first time, and rama's desktop is slow while the install runs: the guest has
+4 GB of rama's 10.
+
+The script:
+
+1. Downloads the Ubuntu Desktop ISO for the release in rama's
+   `/etc/os-release`, and checks it against Ubuntu's checksum list, whose
+   signature it checks first. The ISO is kept.
+2. Makes the certification ssh key if there is none.
+3. Installs Ubuntu from the ISO into a new disk image, unattended, as
+   [certification/autoinstall.yaml](certification/autoinstall.yaml) says.
+4. Boots a throwaway clone of the result and checks it: it answers ssh, it is
+   the release rama runs, its root is ZFS, and `sudo -v` asks for no password.
+   Only then is the image kept. The base image itself is never booted.
+5. With `--replace`, deletes the VM the last run left as it puts the new
+   image in place. That VM's disk is a clone of the old image and is no use
+   over another one. `--verify-only` and `--inspect` have nothing to start
+   until the next full run.
+
+The install asks for what [Install Ubuntu](#install-ubuntu) says to choose by
+hand: the minimal desktop, no extra software, and ZFS without encryption. The
+VM has rama's layout: an EFI partition, `/boot`, swap, and `rpool`. What it
+adds is there so that a script can drive the machine with nobody at it, and is
+no part of the rebuild:
+
+- **The account is `certuser`, not `james`.** A defect that only shows for a
+  user who is not the owner shows here.
+- **An ssh server and the certification key.** A fresh install has neither.
+- **`sudo` asks `certuser` for no password.** The account is not in the `sudo`
+  group, whose rule asks for one, and has one rule of its own.
+
+Everything is kept in `~/.local/share/ubuntu-dev-config-cert`, outside the
+repo: the ISO, the base image, the VM the last run left, and the certification
+key. That is about 14 GB before a run and about 26 GB after one.
+
+**The certification key** is `id_ed25519_rama_certvm` in that directory. It
+has no passphrase, because nobody is there to type one, and it opens only the
+VM. Its public half is in
+[private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl),
+on a line written for the account `certuser` alone. The rebuild replaces
+`~/.ssh/authorized_keys`, so without that line `certify.sh` could not log in
+again to verify the machine. If the key is lost, delete `base.qcow2`, run
+`prepare-base-vm.sh`, which makes a new key and prints its public half, and
+put that in the template.
+
+**The network.** The VM is on QEMU's user-mode network, which needs no root
+and no bridge, and is reached through a port on rama's loopback address. QEMU
+is given the subnet `192.168.76.0/24`, so the VM sees rama as `192.168.76.2`.
+The rebuild's firewall admits ssh from `192.168.0.0/16` alone, so the rule is
+exercised as rama has it, and `certify.sh` can still log in after the firewall
+is on.
+
+## Principle: conventional Ubuntu
+
+rama is set up the way an Ubuntu administrator would expect. Software comes
+from the first of these sources that has it:
+
+1. **The Ubuntu archive, with `apt`.** This is the default for everything.
+2. **The vendor's own apt repository**, when the archive lacks the software or
+   carries a version too old to use.
+3. **mise**, only for what neither of the first two provides: language
+   runtimes at pinned versions, and command-line tools with no apt package.
+4. **snap**, only for GUI applications that none of the first three provides.
+
+Being conventional takes priority over matching the Mac. Where the two
+conflict, rama follows Ubuntu practice and accepts that the commands differ
+from `neuromancer`. The Mac uses Homebrew and asdf; rama uses neither.
+
+Two consequences of the principle:
+
+- **No Homebrew.** It works on Linux, but it is not how Ubuntu machines are
+  managed, and it installs its own copies of libraries that builds can pick up
+  by accident.
+- **No snap for command-line tools.** Snap puts commands in `/snap/bin`, which
+  only login shells have on `PATH`, so `ssh rama 'some-tool'` would not find
+  them. Snaps also update on their own schedule. Snap is acceptable for GUI
+  applications.
+
+## The stack
 
 | What | Source | Declared in |
 | --- | --- | --- |
@@ -177,68 +640,8 @@ chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi 
 | The dock's pinned launchers and settings | gsettings | [dock-favorites.txt](dock-favorites.txt), [dock-settings.txt](dock-settings.txt) |
 | Config files | chezmoi | the `dot_*` files |
 
-### Why each vendor repository is there
-
-| Package | Why not the Ubuntu archive |
-| --- | --- |
-| `code` | Not in the archive |
-| `gh` | The archive has 2.46.0, more than two years old |
-| `1password` | Not in the archive |
-| `1password-cli` | Not in the archive |
-| `claude-code` | Not in the archive |
-| `mise` | Not in the archive |
-| `warp-terminal` | Not in the archive |
-| `typora` | Not in the archive |
-| `docker-ce` and its plugins | The archive has `docker.io`, Ubuntu's own build; Docker's repository has Docker's releases and the Compose and Buildx plugins |
-| `tailscale` | Not in the archive |
-| `rex` | The archive's `rex` is another program, the Perl tool (R)?ex |
-| `google-chrome-stable` | Not in the archive |
-| `slack-desktop` | Not in the archive |
-
-Claude Code follows the repository's `latest` channel, the same channel Claude
-Code checks for updates, so its "Update available" notice means `topgrade` has
-an upgrade to install. The `stable` channel runs about a week behind and skips
-releases with major regressions. To switch, change the URI and suite in script
-03 from `latest` to `stable`.
-
-The script checks the Claude Code and Docker signing keys against the
-fingerprints Anthropic and Docker document. The other ten keys are fetched
-over HTTPS from the vendor, as each vendor's own instructions do.
-
-The 1Password app, Chrome, and Slack are published for amd64 only, and amd64
-is the one architecture this repo configures and certifies. The first script of
-a rebuild, `before_00_set_host_name`, stops on any other, before anything is
-installed.
-
-**Rex shares its name with a package in the archive.** Ubuntu's `rex` is
-(R)?ex, a Perl automation tool, and its version number is the higher one, so
-apt would choose it. The script writes `/etc/apt/preferences.d/rex` with two
-records: `rex` from Rex's repository gets priority 1001, and any other `rex`
-gets -1, which means never. So (R)?ex cannot be installed on rama. The second
-record is there for `unattended-upgrades`, which installs from Ubuntu's
-repositories only and, by the account of Rex's own install script, would
-otherwise replace Rex with (R)?ex as an upgrade. The file is the one that
-script writes. See [Rex](#rex).
-
-**Docker is Docker Engine, not Docker Desktop.** Desktop runs the engine inside
-a virtual machine, which Linux does not need. The script adds the user to the
-`docker` group, so `docker` runs without `sudo`, including in a command started
-over ssh. Membership of that group is equivalent to root access.
-
-**Four packages register their vendor's repository themselves.** apt refuses to
-update when two files define one repository with different keys, and warns on
-every update when they differ in any other way. The script avoids a second
-definition in each case:
-
-| Package | What it does | What the script does |
-| --- | --- | --- |
-| `1password` | Rewrites `1password.sources` on every install and upgrade | Uses the same file name |
-| `google-chrome-stable` | Rewrites `google-chrome.sources` on every install and upgrade | Uses the same file name |
-| `warp-terminal` | Writes `warpdotdev.sources` only when it is missing | Uses the same file name, so the package leaves it alone |
-| `slack-desktop` | A daily cron job writes `slack.list` | Turns the cron job's switch off in `/etc/default/slack` |
-
-For 1Password and Chrome, the file on disk is the package's version after an
-install or upgrade and the script's version after the script runs. Both work.
+[Why each vendor repository is there](#why-each-vendor-repository-is-there)
+gives the reason for each package in the second row.
 
 ### What mise installs, and how
 
@@ -259,6 +662,99 @@ where one exists, which takes seconds. Ruby still loads the system's OpenSSL,
 and gems with native extensions compile against apt's headers. To build Ruby
 from source against apt's libraries, run `mise settings set ruby.compile true`
 before installing it.
+
+## Repository layout
+
+```text
+README.md                          this document (ignored, not deployed)
+CLAUDE.md                          how an agent works in this repo (ignored)
+LICENSE.txt                        MIT (ignored)
+.chezmoi.toml.tmpl                 asks the machine's name once, at init
+.chezmoiexternal.toml              powerlevel10k, the jcouball/scripts utilities, the MesloLGS NF font
+.chezmoiignore                     keeps the ignored files out of the home directory
+.gitattributes                     * text=auto eol=lf
+.gitignore
+.githooks/pre-commit               stops a commit on main or stable
+.githooks/pre-push                 stops a push to stable of a commit that was not certified
+.github/                           the static check, its tests, and the workflow that runs it
+
+apt-packages.txt                   what script 01 installs with apt (ignored)
+snap-packages.txt                  what script 06 installs with snap (ignored)
+vscode-extensions.txt              what script 05 installs into VS Code (ignored)
+dock-favorites.txt                 the dock's pinned launchers; script 11 sets them (ignored)
+dock-settings.txt                  the dock's settings; script 11 sets them (ignored)
+sshd-rama.conf                     sshd settings; script 09 installs it (ignored)
+ufw-rules.txt                      firewall rules; script 10 adds them (ignored)
+
+dot_zshenv                         every zsh: PATH, with mise's shims
+dot_zprofile                       login shells: applies .zshenv again
+dot_zshrc                          interactive shells: p10k, mise activate, completions, aliases
+dot_p10k.zsh                       the prompt
+empty_dot_zlogin                   empty
+dot_profile / dot_bash_profile / dot_bashrc    bash, with the same PATH as .zshenv
+
+dot_gitconfig                      identity, editor, pager
+dot_gitignore / dot_gitignore_global
+private_dot_ssh/private_config     outbound ssh; the private keys are not managed
+private_dot_ssh/private_authorized_keys.tmpl   the public keys that open rama
+dot_config/mise/config.toml        the runtimes and tools mise installs
+dot_config/topgrade.toml           update policy
+dot_pip/pip.conf / pip.conf.external
+empty_dot_irbrc
+dot_local/bin/executable_dock-capture     copies the live dock into the two dock files
+dot_local/share/private_applications/     dock launchers for web pages
+dot_local/share/icons/                    their icons
+
+dot_claude/settings.json           Claude Code: plugins, model, permissions
+dot_claude/CLAUDE.md               Claude Code: communication preferences, and how to work on each machine
+
+.chezmoiscripts/                   the fifteen scripts in the table under "Scripts"
+
+certification/
+  prepare-base-vm.sh               makes the base image a run starts from
+  autoinstall.yaml                 the unattended install that script hands to Ubuntu's installer
+  certify.sh                       rebuilds in a clone of the base image, then verifies
+  vm-lib.sh                        what those two scripts share; sourced, not run
+  verify.sh                        checks outcomes, in the VM and on rama
+  record.sh                        tags the certified commit with the result and moves stable
+  logs/                            transcripts (gitignored)
+```
+
+"(ignored)" marks a file `.chezmoiignore` keeps out of the home directory.
+chezmoi skips the entries that begin with a dot without being told.
+
+### Scripts
+
+chezmoi runs these in order during `chezmoi apply`. All but script 13 are
+`run_onchange_`: each runs again only when its rendered content changes.
+Script 13 is `run_`, and runs on every apply.
+
+| Script | What it does | Re-runs when |
+| --- | --- | --- |
+| `before_00_set_host_name` | Stops on a machine that is not amd64; `hostnamectl set-hostname`, and fixes `/etc/hosts` | the host name answer changes |
+| `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running; adds the user to the `kvm` group | `apt-packages.txt` changes |
+| `before_02_set_login_shell` | Makes zsh the login shell | the script changes |
+| `before_03_vendor_apt_repositories` | Registers twelve vendor apt repositories and installs their packages; pins `rex` to Rex's repository; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
+| `after_04_mise_install` | `mise install`, then verifies nothing declared is missing | the mise config changes |
+| `after_05_vscode_extensions` | Installs the missing extensions from `vscode-extensions.txt`, trying a failed install up to three times | `vscode-extensions.txt` changes |
+| `after_06_snap_install` | Installs the missing snaps from `snap-packages.txt`; skips itself where snapd is not running | `snap-packages.txt` changes |
+| `after_07_terminal_font` | Rebuilds the font cache and sets the Ptyxis font to MesloLGS NF; fails outside a desktop session, so a later apply retries | the script changes |
+| `after_08_hide_zfs_member` | Installs a udev rule that makes udisks ignore ZFS pool members, so the dock and Files stop listing the root pool as an unmountable `rpool` volume; skips the reload where udevd is not running | the script changes |
+| `after_09_sshd_lockdown` | Installs `sshd-rama.conf` as an sshd drop-in, checks it with `sshd -t` and `sshd -T`, rolls it back if either fails, and reloads sshd; fails on a key line without `restrict` | `sshd-rama.conf` or the key file changes |
+| `after_10_firewall` | Blocks inbound connections with ufw, adds the rules in `ufw-rules.txt`, and enables the firewall; skips itself where ufw cannot run | `ufw-rules.txt` changes |
+| `after_11_dock` | Sets the dock's pinned launchers to `dock-favorites.txt` and its settings to `dock-settings.txt`, resetting every other dock setting to its default; fails outside a desktop session, so a later apply retries | either list changes |
+| `after_12_mouse_scroll` | Turns on natural scrolling for the mouse wheel; skips itself where GNOME is not installed, and fails outside a desktop session, so a later apply retries | the script changes |
+| `after_13_git_hooks_path` | Sets `core.hooksPath` to `.githooks` in the chezmoi source, so git runs [the hooks](#the-hooks) there | every apply |
+| `after_14_rex` | Enables `rex.socket` for the account and turns on lingering; stops on a copy of the Rex units in `~/.config/systemd/user`; skips itself where systemd is not running | the script changes |
+
+`before_` scripts run before chezmoi writes any file; `after_` scripts run
+after, because script 04 reads `~/.config/mise/config.toml` and script 09
+needs `~/.ssh/authorized_keys` in place before it turns passwords off.
+
+## Which shell
+
+zsh is the login shell: script `before_02_set_login_shell` sets it. The prompt
+is [powerlevel10k](https://github.com/romkatv/powerlevel10k).
 
 ### PATH is set in .zshenv
 
@@ -838,474 +1334,6 @@ directory, or the key file itself has been somewhere it should not be.
    read james's files on rama, and so was everything else in that home
    directory.
 
-## Secrets
-
-This repo is **public**. A value committed and deleted in the next commit is
-still in the history, in every clone, and in GitHub's API. Rotation is the only
-remedy.
-
-No secret is kept in it: no template reads 1Password and no file is encrypted.
-The keys this README describes are made or copied by hand.
-
-| Secret | Where it is kept |
-| --- | --- |
-| The private half of rama's login key, `id_ed25519_rama` | 1Password, and the primary development machine: see [Remote access over SSH](#remote-access-over-ssh) |
-| The deploy key | rama alone, and not 1Password: see [Deploy key](#deploy-key) |
-
-[private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl)
-holds public keys, which are safe to publish.
-
-### If a machine is lost or stolen
-
-The steps for a lost or stolen machine, and for a drive or a machine that
-leaves the house for repair, sale or recycling, are in the 1Password secure
-note "Lost or stolen machine, and drive disposal". They are not here because
-this repo is public.
-
-## Scripts
-
-chezmoi runs these in order during `chezmoi apply`. All but script 13 are
-`run_onchange_`: each runs again only when its rendered content changes.
-Script 13 is `run_`, and runs on every apply.
-
-| Script | What it does | Re-runs when |
-| --- | --- | --- |
-| `before_00_set_host_name` | Stops on a machine that is not amd64; `hostnamectl set-hostname`, and fixes `/etc/hosts` | the host name answer changes |
-| `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running; adds the user to the `kvm` group | `apt-packages.txt` changes |
-| `before_02_set_login_shell` | Makes zsh the login shell | the script changes |
-| `before_03_vendor_apt_repositories` | Registers twelve vendor apt repositories and installs their packages; pins `rex` to Rex's repository; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
-| `after_04_mise_install` | `mise install`, then verifies nothing declared is missing | the mise config changes |
-| `after_05_vscode_extensions` | Installs the missing extensions from `vscode-extensions.txt`, trying a failed install up to three times | `vscode-extensions.txt` changes |
-| `after_06_snap_install` | Installs the missing snaps from `snap-packages.txt`; skips itself where snapd is not running | `snap-packages.txt` changes |
-| `after_07_terminal_font` | Rebuilds the font cache and sets the Ptyxis font to MesloLGS NF; fails outside a desktop session, so a later apply retries | the script changes |
-| `after_08_hide_zfs_member` | Installs a udev rule that makes udisks ignore ZFS pool members, so the dock and Files stop listing the root pool as an unmountable `rpool` volume; skips the reload where udevd is not running | the script changes |
-| `after_09_sshd_lockdown` | Installs `sshd-rama.conf` as an sshd drop-in, checks it with `sshd -t` and `sshd -T`, rolls it back if either fails, and reloads sshd; fails on a key line without `restrict` | `sshd-rama.conf` or the key file changes |
-| `after_10_firewall` | Blocks inbound connections with ufw, adds the rules in `ufw-rules.txt`, and enables the firewall; skips itself where ufw cannot run | `ufw-rules.txt` changes |
-| `after_11_dock` | Sets the dock's pinned launchers to `dock-favorites.txt` and its settings to `dock-settings.txt`, resetting every other dock setting to its default; fails outside a desktop session, so a later apply retries | either list changes |
-| `after_12_mouse_scroll` | Turns on natural scrolling for the mouse wheel; skips itself where GNOME is not installed, and fails outside a desktop session, so a later apply retries | the script changes |
-| `after_13_git_hooks_path` | Sets `core.hooksPath` to `.githooks` in the chezmoi source, so git runs [the hooks](#the-hooks) there | every apply |
-| `after_14_rex` | Enables `rex.socket` for the account and turns on lingering; stops on a copy of the Rex units in `~/.config/systemd/user`; skips itself where systemd is not running | the script changes |
-
-`before_` scripts run before chezmoi writes any file; `after_` scripts run
-after, because script 04 reads `~/.config/mise/config.toml` and script 09
-needs `~/.ssh/authorized_keys` in place before it turns passwords off.
-
-## Playbooks
-
-### Install a package or tool
-
-Check the sources in order:
-
-1. `apt-cache policy name`. If Ubuntu has a usable version, add the name to
-   `apt-packages.txt`.
-2. If the vendor publishes an apt repository, add an `add_repository` line and
-   the package name to script 03.
-3. Otherwise add it to `dot_config/mise/config.toml`. `mise registry | grep
-   name` shows whether mise knows it.
-4. For a GUI application that none of those has, add it to
-   `snap-packages.txt`. `snap info name` shows who publishes the snap.
-
-Then `chezmoi apply`.
-
-### Uninstall a package or tool
-
-Delete the line that installs it, then uninstall by hand (`sudo apt-get remove
-name`, `mise uninstall name`, or `sudo snap remove name`). No script
-uninstalls.
-
-### Upgrade a language version
-
-Edit the version in `dot_config/mise/config.toml`, then `chezmoi apply`.
-
-### Install a Ruby for one test run
-
-To test on a Ruby that is not installed, run `mise install ruby@3.3`. It
-installs beside the others and changes no default. See the note on
-`mise prune` under [Updates](#updates).
-
-### Install a VS Code extension
-
-Add its id to `vscode-extensions.txt`, then `chezmoi apply`.
-
-### Change the dock
-
-Pin, unpin, or reorder in the dock itself, and change its settings in Settings > Ubuntu Desktop > Dock. Then run `dock-capture`, which
-rewrites `dock-favorites.txt` and `dock-settings.txt` from the live dock, and
-commit. `chezmoi status` does not report a dock changed by hand, and the next
-apply that runs script 11 puts the dock back the way the lists have it.
-Editing the lists and running `chezmoi apply` works too.
-
-### Add a dock icon for a web page
-
-Copy `dot_local/share/private_applications/glinet.desktop` under a new name and
-change `Name`, the URL in `Exec`, `Icon`, and `StartupWMClass`. Put a PNG icon
-named after the `Icon` value in `dot_local/share/icons/hicolor/SIZE/apps/`,
-where `SIZE` is the image's size, such as `256x256`. Add the launcher's file
-name to `dock-favorites.txt`, then `chezmoi apply`.
-
-### Update everything
-
-Run `topgrade`. See [Updates](#updates).
-
-### Find out what drifted
-
-Two commands compare the files chezmoi manages with the repo:
-
-```bash
-chezmoi status
-chezmoi diff
-```
-
-`verify.sh` is the stronger check: it looks at outcomes, not files. On rama,
-in a terminal:
-
-```bash
-sudo -v && ./certification/verify.sh
-```
-
-`sudo -v` first, because sshd's effective settings and the firewall's rules
-can only be read as root. Without it those two checks print `WARN` and the
-rest run. Nothing is skipped on rama: a clean run ends with 0 warnings and
-0 excluded.
-
-What `verify.sh` expects comes from the chezmoi source directory on the machine
-it runs on: the package lists, the firewall rules, the dock, the sshd settings.
-So a machine is checked against the commit it was built from, and those files
-are not repeated in the script.
-
-Each check prints one line: `PASS`, `FAIL`, `WARN` or `SKIP`. `WARN` means
-something unexpected that is worth a look. `SKIP` means the machine cannot have
-the thing at all, as the certification VM cannot be signed in to Tailscale. The last line is
-`VERIFY-COMPLETE` with the four counts, and the exit status is 1 if any check
-failed.
-
-### Main and stable
-
-A change merges to `main`. A rebuild clones `stable`. Between the two is a
-certification.
-
-| Branch | Holds | Moved by |
-| --- | --- | --- |
-| `main` | every merged change, certified or not | a pull request |
-| `stable` | the last commit that was certified | `certification/record.sh`, and nothing else |
-
-`main` is often ahead of `stable`, and that is the normal state, not a fault:
-several changes can merge and be certified together.
-
-```bash
-git fetch origin
-git log --oneline origin/stable..origin/main    # merged, not yet certified
-```
-
-rama's own chezmoi source follows `main`, not `stable`. It is the one machine
-this repo configures, so it is where the configuration is changed, and the
-second half of a certification is `verify.sh` passing on it: it has to take a
-commit before the commit can be certified. `stable` is for
-[Rebuild from nothing](#rebuild-from-nothing).
-
-A rama that has just been rebuilt is the exception: its source is on `stable`,
-which is what the rebuild cloned. `chezmoi update` there keeps following
-`stable`, and `record.sh` stops on a source that follows `stable` and says so.
-Put the source on `main` before certifying or changing anything:
-
-```bash
-chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi update
-```
-
-A ruleset stops `stable` being deleted or moved backwards. Nothing on GitHub
-can check that a commit pushed to it was certified. `record.sh` is what keeps
-that true: it moves `stable` only to a commit it has just tagged, in the same
-push as the tag.
-
-mac-dev-config has two machines and so two roles, one following `stable`. Its
-README describes them.
-
-#### The hooks
-
-That leaves one accident GitHub accepts: a commit made in a source that has
-`stable` checked out, as a rama that has just been rebuilt does, and then
-pushed. Two git hooks in `.githooks/` stop it in the clone. They are the same
-two as in mac-dev-config:
-
-| Hook | Stops | Lets through |
-| --- | --- | --- |
-| `pre-commit` | a commit while `main` or `stable` is checked out | any other branch, and a detached `HEAD`, which is what a rebase commits with |
-| `pre-push` | a push to `stable`, from any local branch, of a commit with no `certified/` tag | a commit that has the tag in this clone or gets it in the same push, which is what `record.sh` pushes |
-
-git runs a versioned hook only in a clone whose `core.hooksPath` names the
-directory. Script 13 sets that in the chezmoi source on every apply, and
-`verify.sh` checks it. `clone-repos.sh` in
-[dev-config](https://github.com/jcouball/dev-config) sets it in a working
-clone. In any other clone:
-
-```bash
-git config core.hooksPath .githooks
-```
-
-The hooks are a guard against accidents, not a control. Each lives in one
-clone, and `--no-verify` skips it. The rulesets are the control.
-
-### Re-certify the rebuild
-
-```bash
-./certification/certify.sh                  # certify main
-./certification/certify.sh --branch <name>  # try a branch before it merges
-./certification/certify.sh --verify-only    # re-run the checks in the VM the last run left
-./certification/certify.sh --inspect        # start that VM and open a shell in it
-```
-
-It needs git, QEMU, the `kvm` group and the base image on rama, and changes
-nothing there apart from the VM's files and the logs. It can be run over ssh.
-
-A pull request does not need a certification run to merge. It needs review, and
-whatever shows the change itself works: a script run against stand-ins, a test
-of the logic, an apply in a scratch directory. The pull request says what was
-done.
-
-Certify `main` when there is something on it that a rebuild should get. On
-rama, in the chezmoi source, with `main` applied there first:
-
-```bash
-cd "$(chezmoi source-path)"
-sudo -v && chezmoi update
-./certification/certify.sh
-```
-
-That assumes the source follows `main`. On a rama that has just been rebuilt it
-follows `stable`: see [Main and stable](#main-and-stable). A run takes about
-ten minutes on rama.
-
-**What needs a run before it reaches `stable`:** anything a rebuild runs or
-reads. That is a script under `.chezmoiscripts`, one of the package lists,
-`.chezmoi.toml.tmpl`, `.chezmoiignore`, a managed config file, and `verify.sh`.
-A tightened check counts exactly as a changed script does, because the previous
-run passed a test that no longer exists.
-
-**What does not:** the README, `CLAUDE.md`, `record.sh` and the files under
-`.github`. A commit that
-changes only those can sit on `main` until the next run takes it along.
-`certify.sh`, `prepare-base-vm.sh` and `autoinstall.yaml` are tested by the
-next run they make.
-
-**One run can cover several changes.** It certifies the tip of `main`, and
-everything merged since the last tag is in that commit. When a run of several
-changes fails, the logs usually name the script. If they do not, certify the
-changes one at a time with `--branch`.
-
-**To try one change in a VM before it merges**, name its branch. This is worth
-the wait for any change to a script under `.chezmoiscripts` or to a package
-list: a clean machine finds what nothing else does, and a test of one part of
-the rebuild says nothing about the order of the whole. Run it once, after
-review, on the commit that will merge: a new commit on the branch means a new
-run. Because the checkout has to be at the branch's commit, make the run from a
-scratch clone on rama, not from the chezmoi source.
-
-The VM clones the repo from GitHub, as the README's command does, and
-`verify.sh` comes from the local checkout, copied at the start of the run. So
-for a branch the script stops before starting a VM unless all three of these
-hold:
-
-- the branch is pushed,
-- the local checkout is at the commit the branch has on GitHub, and
-- `certification/verify.sh` has no uncommitted changes.
-
-The transcripts go to `certification/logs/`, which git ignores:
-`bootstrap-<stamp>[-<branch>].log`, `verify-<stamp>[-<branch>].log`, and the
-copy of `verify.sh` that produced the second. The bootstrap log ends with the
-commit and the tree the VM built, what the VM ran, and the verdict. For a
-branch run made before a merge, put the commit, the tree and the verdict in
-the pull request.
-
-**The verdict.** CERTIFIED needs both of:
-
-- the last line `verify.sh` printed is its `VERIFY-COMPLETE` record, and the
-  record counts no failed check, and
-- the commit the VM built is the one GitHub named before the run started.
-
-The exit status of the bootstrap is reported and decides nothing. `verify.sh`
-runs whatever it was, because a script that exits 0 has proved nothing.
-
-**One run at a time.** A run holds a lock until it ends, and a second run of
-any kind stops while it is held. `prepare-base-vm.sh` holds the same lock, so
-a base image is never made or replaced under a run.
-
-**The VM is left, shut down.** A run ends by shutting its VM down, whatever
-the verdict, so the guest's 4 GB of memory goes back to rama. Its disk stays
-until the next full run, which deletes it and clones the base image again. To
-look at a machine that failed, `--inspect` starts it, opens a shell in it as
-`certuser`, and shuts it down when the shell ends.
-
-`--verify-only` never certifies. It starts the VM the last run left, re-runs
-the checks in it, and says whether they passed. It did not rebuild the VM and
-does not know which commit it holds, so its result is for looking into a
-failure. It cannot be recorded.
-
-[What certification cannot cover](#what-certification-cannot-cover) lists
-what a pass leaves untested.
-
-The script's header names each place it departs from the README's procedure:
-the account is `certuser`, and the commands are run over ssh with nobody signed
-in at the desktop; it answers the host name question with `--promptString`;
-and it always names the branch it clones, `main` or the one given with
-`--branch`, where the README's command names `stable`.
-
-#### Record a run and move stable
-
-A run gives the clean-machine result only. To record it, on rama, in the
-chezmoi source:
-
-```bash
-cd "$(chezmoi source-path)"
-sudo -v && chezmoi update       # after the merge, for a branch run
-./certification/record.sh       # --dry-run shows the tag and makes nothing
-```
-
-`record.sh` reads the logs beside it, which is right for a run of `main` made
-in the chezmoi source. A branch run is made in a scratch clone, and its logs
-are there. Give that run's bootstrap log, as the end of the run prints it:
-
-```bash
-./certification/record.sh --log ~/<scratch clone>/certification/logs/bootstrap-<stamp>-<branch>.log
-```
-
-The verify log and the copy of `verify.sh` are found beside the log named.
-
-`record.sh` reads the clean-machine result from the run's logs, then stops
-unless all of these hold:
-
-- this machine is rama,
-- the run was CERTIFIED,
-- the commit to certify is on `main` and has no `certified/` tag yet,
-- `stable` is a commit of `main`,
-- the clean machine ran the Ubuntu release rama runs,
-- its tree is the tree the clean machine built,
-- the `verify.sh` that checked the clean machine is the one at that commit,
-- the chezmoi source on rama is at that commit, with nothing uncommitted, both
-  before `verify.sh` runs and after it,
-- the tag and `stable` can be pushed from this session, and
-- `verify.sh` passes on rama with 0 warnings and 0 excluded, which is the
-  real-hardware half. A warning or an excluded check there is a check that was
-  not made.
-
-It asks for the sudo password, because `verify.sh` reads sshd's settings and
-the firewall's rules as root. So it needs a terminal: over ssh, use `ssh -t`.
-
-It then shows the tag, creates it on the commit, and pushes the tag and
-`stable` together: both arrive or neither does. The push uses the
-[deploy key](#deploy-key). It certifies the tip of `main` unless `--commit`
-names another commit, and reads the newest full run unless `--log` names
-another bootstrap log. An older commit recorded with `--commit` gets its tag
-and leaves `stable` where it is. If the trees differ, certify `main` and
-record that run.
-
-Nothing is committed, so no pull request is needed to record a certification.
-
-#### The certified run
-
-Each certification is an annotated tag on the commit it certifies, named
-`certified/<date>-<short commit>`. The tag's message holds the result:
-
-```bash
-git fetch --tags
-git tag -l 'certified/*' --sort=-creatordate | head -1    # the latest
-git tag -n99 -l 'certified/*'                             # all of them, with results
-```
-
-```text
-Certified 1a2b3c4 on 2026-11-24
-
-Clean-machine result: 72 passed, 0 failed, 0 warnings, 1 excluded
-Real-hardware result: 73 passed, 0 failed, 0 warnings, 0 excluded
-
-Machine:      VM, Ubuntu 26.10, x86_64
-Host:         rama, Ubuntu 26.10
-Built from:   main
-Tree:         <the tree of the commit>
-```
-
-A tag that exists always means both halves: the rebuild in a clean machine,
-and `verify.sh` on rama with the same commit applied. `Machine` says what the
-clean machine was, and `Host` what rama runs. `record.sh` stops unless the two
-are the same release. A tag from before 2026-12 names a container on its
-`Machine` line: those runs could not check systemd, udev, the firewall, the
-snaps or the desktop settings, which were checked on rama alone.
-
-What changed between two certifications is in the commits between their tags:
-`git log <older tag>..<newer tag>`. A tag has one more line, `Triggered by:`,
-when `record.sh` was given `--reason "<one line>"`. That is for a trigger no
-commit records: an Ubuntu upgrade, a new image, or a second run of a commit
-that has not changed.
-
-The tags are not signed. A ruleset on `certified/*` stops one being deleted or
-moved, so a record cannot change after it is made. To correct a wrong tag,
-turn the ruleset off first, on purpose.
-
-### The base image
-
-The base image is the machine every run starts from: Ubuntu Desktop, of the
-release rama runs, as its installer leaves it. Make it once, and again when
-rama moves to a new release:
-
-```bash
-./certification/prepare-base-vm.sh            # make it
-./certification/prepare-base-vm.sh --replace  # make it again
-```
-
-It needs no sudo. It needs the QEMU packages and membership of the `kvm`
-group, which the rebuild provides, and a login made since that membership was
-added. It takes about 16 minutes on rama, after a download of about 6 GB the
-first time, and rama's desktop is slow while the install runs: the guest has
-4 GB of rama's 10.
-
-The script:
-
-1. Downloads the Ubuntu Desktop ISO for the release in rama's
-   `/etc/os-release`, and checks it against Ubuntu's checksum list, whose
-   signature it checks first. The ISO is kept.
-2. Makes the certification ssh key if there is none.
-3. Installs Ubuntu from the ISO into a new disk image, unattended, as
-   [certification/autoinstall.yaml](certification/autoinstall.yaml) says.
-4. Boots a throwaway clone of the result and checks it: it answers ssh, it is
-   the release rama runs, its root is ZFS, and `sudo -v` asks for no password.
-   Only then is the image kept. The base image itself is never booted.
-5. With `--replace`, deletes the VM the last run left as it puts the new
-   image in place. That VM's disk is a clone of the old image and is no use
-   over another one. `--verify-only` and `--inspect` have nothing to start
-   until the next full run.
-
-The install asks for what [Install Ubuntu](#install-ubuntu) says to choose by
-hand: the minimal desktop, no extra software, and ZFS without encryption. The
-VM has rama's layout: an EFI partition, `/boot`, swap, and `rpool`. What it
-adds is there so that a script can drive the machine with nobody at it, and is
-no part of the rebuild:
-
-- **The account is `certuser`, not `james`.** A defect that only shows for a
-  user who is not the owner shows here.
-- **An ssh server and the certification key.** A fresh install has neither.
-- **`sudo` asks `certuser` for no password.** The account is not in the `sudo`
-  group, whose rule asks for one, and has one rule of its own.
-
-Everything is kept in `~/.local/share/ubuntu-dev-config-cert`, outside the
-repo: the ISO, the base image, the VM the last run left, and the certification
-key. That is about 14 GB before a run and about 26 GB after one.
-
-**The certification key** is `id_ed25519_rama_certvm` in that directory. It
-has no passphrase, because nobody is there to type one, and it opens only the
-VM. Its public half is in
-[private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl),
-on a line written for the account `certuser` alone. The rebuild replaces
-`~/.ssh/authorized_keys`, so without that line `certify.sh` could not log in
-again to verify the machine. If the key is lost, delete `base.qcow2`, run
-`prepare-base-vm.sh`, which makes a new key and prints its public half, and
-put that in the template.
-
-**The network.** The VM is on QEMU's user-mode network, which needs no root
-and no bridge, and is reached through a port on rama's loopback address. QEMU
-is given the subnet `192.168.76.0/24`, so the VM sees rama as `192.168.76.2`.
-The rebuild's firewall admits ssh from `192.168.0.0/16` alone, so the rule is
-exercised as rama has it, and `certify.sh` can still log in after the firewall
-is on.
-
 ## Updates
 
 Three things change the packages on rama, and each has one job.
@@ -1360,6 +1388,71 @@ release rama runs. After the upgrade, run
 `./certification/prepare-base-vm.sh --replace`: until then `record.sh` stops,
 because the clean machine and rama are on different releases. See
 [The base image](#the-base-image).
+
+## Ownership decisions
+
+### Why each vendor repository is there
+
+| Package | Why not the Ubuntu archive |
+| --- | --- |
+| `code` | Not in the archive |
+| `gh` | The archive has 2.46.0, more than two years old |
+| `1password` | Not in the archive |
+| `1password-cli` | Not in the archive |
+| `claude-code` | Not in the archive |
+| `mise` | Not in the archive |
+| `warp-terminal` | Not in the archive |
+| `typora` | Not in the archive |
+| `docker-ce` and its plugins | The archive has `docker.io`, Ubuntu's own build; Docker's repository has Docker's releases and the Compose and Buildx plugins |
+| `tailscale` | Not in the archive |
+| `rex` | The archive's `rex` is another program, the Perl tool (R)?ex |
+| `google-chrome-stable` | Not in the archive |
+| `slack-desktop` | Not in the archive |
+
+Claude Code follows the repository's `latest` channel, the same channel Claude
+Code checks for updates, so its "Update available" notice means `topgrade` has
+an upgrade to install. The `stable` channel runs about a week behind and skips
+releases with major regressions. To switch, change the URI and suite in script
+03 from `latest` to `stable`.
+
+The script checks the Claude Code and Docker signing keys against the
+fingerprints Anthropic and Docker document. The other ten keys are fetched
+over HTTPS from the vendor, as each vendor's own instructions do.
+
+The 1Password app, Chrome, and Slack are published for amd64 only, and amd64
+is the one architecture this repo configures and certifies. The first script of
+a rebuild, `before_00_set_host_name`, stops on any other, before anything is
+installed.
+
+**Rex shares its name with a package in the archive.** Ubuntu's `rex` is
+(R)?ex, a Perl automation tool, and its version number is the higher one, so
+apt would choose it. The script writes `/etc/apt/preferences.d/rex` with two
+records: `rex` from Rex's repository gets priority 1001, and any other `rex`
+gets -1, which means never. So (R)?ex cannot be installed on rama. The second
+record is there for `unattended-upgrades`, which installs from Ubuntu's
+repositories only and, by the account of Rex's own install script, would
+otherwise replace Rex with (R)?ex as an upgrade. The file is the one that
+script writes. See [Rex](#rex).
+
+**Docker is Docker Engine, not Docker Desktop.** Desktop runs the engine inside
+a virtual machine, which Linux does not need. The script adds the user to the
+`docker` group, so `docker` runs without `sudo`, including in a command started
+over ssh. Membership of that group is equivalent to root access.
+
+**Four packages register their vendor's repository themselves.** apt refuses to
+update when two files define one repository with different keys, and warns on
+every update when they differ in any other way. The script avoids a second
+definition in each case:
+
+| Package | What it does | What the script does |
+| --- | --- | --- |
+| `1password` | Rewrites `1password.sources` on every install and upgrade | Uses the same file name |
+| `google-chrome-stable` | Rewrites `google-chrome.sources` on every install and upgrade | Uses the same file name |
+| `warp-terminal` | Writes `warpdotdev.sources` only when it is missing | Uses the same file name, so the package leaves it alone |
+| `slack-desktop` | A daily cron job writes `slack.list` | Turns the cron job's switch off in `/etc/default/slack` |
+
+For 1Password and Chrome, the file on disk is the package's version after an
+install or upgrade and the script's version after the script runs. Both work.
 
 ## Static check
 
@@ -1459,6 +1552,30 @@ A pass in the VM leaves four things untested:
 - **What the desktop shows.** The terminal font, the dock and the mouse are set
   and read back as settings. Nobody signs in at the VM's desktop to see them.
 - **Real hardware.** The VM has QEMU's devices, not rama's.
+
+## Secrets
+
+This repo is **public**. A value committed and deleted in the next commit is
+still in the history, in every clone, and in GitHub's API. Rotation is the only
+remedy.
+
+No secret is kept in it: no template reads 1Password and no file is encrypted.
+The keys this README describes are made or copied by hand.
+
+| Secret | Where it is kept |
+| --- | --- |
+| The private half of rama's login key, `id_ed25519_rama` | 1Password, and the primary development machine: see [Remote access over SSH](#remote-access-over-ssh) |
+| The deploy key | rama alone, and not 1Password: see [Deploy key](#deploy-key) |
+
+[private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl)
+holds public keys, which are safe to publish.
+
+### If a machine is lost or stolen
+
+The steps for a lost or stolen machine, and for a drive or a machine that
+leaves the house for repair, sale or recycling, are in the 1Password secure
+note "Lost or stolen machine, and drive disposal". They are not here because
+this repo is public.
 
 ## Differences from mac-dev-config
 
