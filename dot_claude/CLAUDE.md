@@ -84,6 +84,10 @@ the connection drops.
 - **The exit status** of `run --wait` is the command's own. `--json`
   prints the id of the block the command runs in, and `--keep-open`
   keeps that block after the command ends, which `capture` needs.
+- **`run -c <dir>` takes an absolute path,** or one relative to the
+  home directory there. A `~` is not expanded, and a directory that
+  does not exist is not an error: the command runs in the home
+  directory and exits with its own status.
 - **`capture` returns what the terminal showed:** standard output and
   standard error together, without colour codes. For output that is
   long or will be parsed, have the command write a file and fetch it.
