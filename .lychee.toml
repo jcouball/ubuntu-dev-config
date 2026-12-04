@@ -1,0 +1,15 @@
+# How lychee checks the links in this repo's Markdown files. The static check,
+# .github/static-check.sh, runs it on each one. See https://lychee.cli.rs.
+
+# Only what this repo controls: a link to a file in it, and a link to a
+# heading. A web address is not requested, so a link to another repo is not
+# checked. Those fail for reasons no commit here causes, and a check that
+# fails on another site's bad day stops being read.
+offline = true
+
+# A link to a heading is checked against the headings, in this file or the
+# file the link names. This key took true or false before lychee 0.24. If
+# this file stops parsing, look the key up before changing anything else.
+include_fragments = "anchor-only"
+
+no_progress = true

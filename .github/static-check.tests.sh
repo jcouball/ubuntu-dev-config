@@ -199,6 +199,39 @@ if grep -q 'certification/verify\.sh' <<<"$output"; then
 fi
 expect 'a tracked file that was deleted and not staged is left out' 0 '(^| )0 failed'
 
+with_file 'a link to a heading the file does not have fails' \
+  'broken-anchor.md' '# Title\n\n[gone](#no-such-heading)\n' \
+  1 '^FAIL +links +broken-anchor\.md'
+
+with_file 'a link to a file that is not there fails' \
+  'broken-file-link.md' '# Title\n\n[gone](no-such-file.txt)\n' \
+  1 '^FAIL +links +broken-file-link\.md'
+
+with_file 'a link to a heading another file does not have fails' \
+  'broken-far-anchor.md' '# Title\n\n[gone](README.md#no-such-heading)\n' \
+  1 '^FAIL +links +broken-far-anchor\.md'
+
+# A heading with a dash or an arrow in it has an anchor with two hyphens,
+# which is how GitHub makes it.
+with_file 'links that are good pass, to headings and to files' \
+  'good-links.md' '# Title\n\n## A \342\200\224 b\n\n[one](#a--b) [two](README.md#contents) [three](apt-packages.txt)\n' \
+  0 '^ok +links +good-links\.md'
+
+with_file 'a link is followed from the folder its file is in' \
+  'certification/links.md' '# Title\n\n[one](verify.sh) [two](../README.md#contents)\n' \
+  0 '^ok +links +certification/links\.md'
+
+with_file 'a link to a web address is not followed' \
+  'web-link.md' '# Title\n\n[gone](https://no-such-host.invalid/page#nothing)\n' \
+  0 '^ok +links +web-link\.md'
+
+# With every Markdown file gone there is nothing to check, and that fails:
+# a check that read nothing must not pass.
+git -C "$clone" ls-files -z '*.md' | (cd "$clone" && xargs -0 rm -f)
+run_check
+git -C "$clone" checkout -q -- .
+expect 'a checkout with no Markdown file fails' 1 '^FAIL +links +\*\.md'
+
 echo
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"
