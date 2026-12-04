@@ -551,7 +551,7 @@ key used from both has to be removed in both.
 The config reaches each machine by its tailnet name, so Tailscale has to be
 running on rama and on the machine being opened.
 
-### Replace the key
+### Replace a key
 
 Replacing the key locks out every machine that holds a copy, normally only
 the primary development machine, until it has the new private half.
@@ -580,7 +580,7 @@ already open, because the old key stops working once its line is gone. Then
 repeat [Set up a client](#set-up-a-client) on each machine that held the old
 key.
 
-### Revoke the key
+### Revoke a key
 
 Delete its line from `private_dot_ssh/private_authorized_keys.tmpl` and run
 `chezmoi apply`. sshd reads the file on every login, so the key stops working
