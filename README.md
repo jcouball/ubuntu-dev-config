@@ -1,6 +1,7 @@
 # ubuntu-dev-config
 
-The configuration of `rama`, an x86_64 machine running Ubuntu 26.10 Desktop. It is managed by [chezmoi](https://www.chezmoi.io/).
+The configuration of `rama`, an x86_64 machine running Ubuntu 26.10 Desktop.
+It is managed by [chezmoi](https://www.chezmoi.io/).
 
 rama has two jobs:
 
@@ -50,9 +51,11 @@ test. See [Not done yet](#not-done-yet) for what it leaves untested.
 - **Understand it**
   - [Principle: conventional Ubuntu](#principle-conventional-ubuntu)
   - [The stack](#the-stack): what installs what, and where it is declared
-  - [Repository layout](#repository-layout): every file, and the scripts in the order chezmoi runs them
+  - [Repository layout](#repository-layout): every file, and the scripts in
+    the order chezmoi runs them
   - [Which shell](#which-shell)
-  - [Remote access over SSH](#remote-access-over-ssh): key-only logins from the LAN and the tailnet
+  - [Remote access over SSH](#remote-access-over-ssh): key-only logins from the
+    LAN and the tailnet
     - [Tailscale](#tailscale)
     - [Rex](#rex)
     - [Set up a client](#set-up-a-client)
@@ -67,8 +70,10 @@ test. See [Not done yet](#not-done-yet) for what it leaves untested.
   - [Updates](#updates): what upgrades what, and when
 - **Why it is the way it is**
   - [Ownership decisions](#ownership-decisions)
-  - [Static check](#static-check): what a pull request has to pass, and what that does not show
-  - [Certification](#certification): why the rebuild is tested in a VM, and what a pass leaves untested
+  - [Static check](#static-check): what a pull request has to pass, and what
+    that does not show
+  - [Certification](#certification): why the rebuild is tested in a VM, and
+    what a pass leaves untested
   - [Secrets](#secrets)
   - [Deliberately not managed](#deliberately-not-managed)
   - [Differences from mac-dev-config](#differences-from-mac-dev-config)
@@ -222,8 +227,9 @@ Add its id to `vscode-extensions.txt`, then `chezmoi apply`.
 
 ### Change the dock
 
-Pin, unpin, or reorder in the dock itself, and change its settings in Settings > Ubuntu Desktop > Dock. Then run `dock-capture`, which
-rewrites `dock-favorites.txt` and `dock-settings.txt` from the live dock, and
+Pin, unpin, or reorder in the dock itself, and change its settings in
+Settings > Ubuntu Desktop > Dock. Then run `dock-capture`, which rewrites
+`dock-favorites.txt` and `dock-settings.txt` from the live dock, and
 commit. `chezmoi status` does not report a dock changed by hand, and the next
 apply that runs script 11 puts the dock back the way the lists have it.
 Editing the lists and running `chezmoi apply` works too.
@@ -268,9 +274,9 @@ are not repeated in the script.
 
 Each check prints one line: `PASS`, `FAIL`, `WARN` or `SKIP`. `WARN` means
 something unexpected that is worth a look. `SKIP` means the machine cannot have
-the thing at all, as the certification VM cannot be signed in to Tailscale. The last line is
-`VERIFY-COMPLETE` with the four counts, and the exit status is 1 if any check
-failed.
+the thing at all, as the certification VM cannot be signed in to Tailscale.
+The last line is `VERIFY-COMPLETE` with the four counts, and the exit status
+is 1 if any check failed.
 
 ### Main and stable
 
@@ -675,6 +681,7 @@ LICENSE.txt                        MIT (ignored)
 .chezmoiignore                     keeps the ignored files out of the home directory
 .gitattributes                     * text=auto eol=lf
 .lychee.toml                       how the static check has lychee read links: offline, headings checked
+.markdownlint.yml                  the rules the static check has markdownlint apply
 .gitignore
 .githooks/pre-commit               stops a commit on main or stable
 .githooks/pre-push                 stops a push to stable of a commit that was not certified
@@ -928,7 +935,7 @@ Add an entry to the client's `~/.ssh/config`. `UseKeychain` is for a Mac, and
 stores the passphrase in the Keychain so commands run without a prompt; leave
 it out elsewhere.
 
-```
+```text
 Host rama
   HostName rama
   User james
@@ -1137,7 +1144,7 @@ stolen machine, and drive disposal", which lists what each machine holds.
 Add a line to `ufw-rules.txt`, then `chezmoi apply`. A line is the arguments to
 `ufw`:
 
-```
+```text
 allow from 192.168.0.0/16 to any port 3000 proto tcp
 ```
 
@@ -1260,7 +1267,7 @@ cd "$(chezmoi source-path)"
 GIT_TERMINAL_PROMPT=0 git push --dry-run origin HEAD:refs/tags/certified/push-check
 ```
 
-It prints ` * [new tag]         HEAD -> certified/push-check`.
+It prints a line that ends `[new tag]         HEAD -> certified/push-check`.
 
 If it prints `Permission denied (publickey)` instead, GitHub refused what ssh
 offered. That has two ends, and the message is the same for both:
@@ -1476,6 +1483,7 @@ again on the result.
 | shellcheck | the same files | any finding, notes included |
 | validate | every `*.toml`, `*.json`, `*.yml` and `*.yaml`, the rendered ones included, by having chezmoi read it | a file that does not parse |
 | links | every `*.md`, with [lychee](https://lychee.cli.rs), as `.lychee.toml` says | a link to a file that is not in the repo, or to a heading its file does not have |
+| markdown | every `*.md` but the agent files, with [markdownlint](https://github.com/DavidAnson/markdownlint), as `.markdownlint.yml` says | any finding: a line over 90 characters outside a table or a code block, a code block with no language, a heading level skipped, and the rest of its rules |
 
 Run it on rama before pushing, from the checkout being changed:
 
@@ -1483,11 +1491,12 @@ Run it on rama before pushing, from the checkout being changed:
 ./.github/static-check.sh
 ```
 
-It needs git, chezmoi, shellcheck, zsh and lychee on the `PATH` and stops if
-one is missing, so that a local run and the pull request's run check the same
-things. rama has shellcheck and zsh from `apt-packages.txt`, and lychee from
-mise. Rendering reads the machine it runs on, because a template may call a
-program, as `.chezmoi.toml.tmpl` calls `hostname`.
+It needs git, chezmoi, shellcheck, zsh, lychee and markdownlint on the `PATH`
+and stops if one is missing, so that a local run and the pull request's run
+check the same things. rama has shellcheck and zsh from `apt-packages.txt`,
+and lychee and markdownlint from mise. Rendering reads the machine it runs
+on, because a template may call a program, as `.chezmoi.toml.tmpl` calls
+`hostname`.
 
 The two runs can still differ in one way. rama's shellcheck is the one Ubuntu
 packages, and the runner installs the newest release. When a new release adds
@@ -1495,6 +1504,11 @@ a finding, the pull request's run fails first.
 
 An exception to a shellcheck finding is a `# shellcheck` comment beside the
 line, with its reason, as `certification/record.sh` has.
+
+The markdown step leaves out the agent files: any `CLAUDE.md`, and everything
+under `dot_claude`. They are copied between the config repos or written by a
+tool, and their layout is not this repo's to change. Their links are still
+checked.
 
 **It does not replace the certification.** A passing check says the files are
 well formed. It does not say a rebuild works, because it applies nothing.
@@ -1513,12 +1527,14 @@ reaches `stable`, and a change that passes here needs it exactly as before.
 
 **The pieces.** `.github/static-check.sh` is the check.
 `.github/workflows/continuous_integration.yml` gets the newest release of
-chezmoi, of shellcheck and of lychee and runs it, on pull requests to `main` and by hand
+chezmoi, of shellcheck, of lychee and of markdownlint and runs it, on pull
+requests to `main` and by hand
 (`gh workflow run "Continuous Integration" --ref <branch>`).
 `.github/static-check.tests.sh` shows that each kind of mistake above makes
-the check fail. `.lychee.toml` holds the settings of the links step. chezmoi
-does not apply a file or a directory in the source whose name begins with a
-dot, so none of these reaches rama's home directory.
+the check fail. `.lychee.toml` and `.markdownlint.yml` hold the settings of
+the two Markdown steps. chezmoi does not apply a file or a directory in the
+source whose name begins with a dot, so none of these reaches rama's home
+directory.
 
 ## Certification
 

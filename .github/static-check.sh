@@ -22,6 +22,10 @@
 #   links       every *.md, with lychee, as .lychee.toml says: a link to a
 #               file in this repository, and a link to a heading. A link to
 #               a web address, another repository included, is not followed.
+#   markdown    every *.md but the agent files, with markdownlint, as
+#               .markdownlint.yml says. The agent files are any CLAUDE.md and
+#               everything under dot_claude: they are copied between the
+#               config repositories or written by a tool.
 #
 # It applies nothing and changes nothing outside a folder of its own under the
 # temporary directory, which it removes. Rendering reads the machine it runs
@@ -35,10 +39,10 @@
 # says more.
 #
 # GitHub Actions runs this on every pull request
-# (.github/workflows/continuous_integration.yml). It needs five tools on the
-# PATH, git, chezmoi, shellcheck, zsh and lychee, and stops if one is missing:
-# a step that is left out where its tool is not installed lets a local run
-# pass that the pull request's run then fails.
+# (.github/workflows/continuous_integration.yml). It needs six tools on the
+# PATH, git, chezmoi, shellcheck, zsh, lychee and markdownlint, and stops if
+# one is missing: a step that is left out where its tool is not installed
+# lets a local run pass that the pull request's run then fails.
 #
 # Each file prints "ok" or "FAIL". The exit code is 1 if anything failed.
 #
@@ -75,7 +79,7 @@ fail() {
   fi
 }
 
-for tool in git chezmoi shellcheck zsh lychee; do
+for tool in git chezmoi shellcheck zsh lychee markdownlint; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "FAIL  $tool is not on the PATH."
     exit 1
@@ -290,6 +294,24 @@ done
 if [ "$markdown" -eq 0 ]; then
   fail links '*.md' 'git lists no Markdown file, so no link was checked.'
 fi
+
+# --- markdown -------------------------------------------------------------------
+index=0
+while [ "$index" -lt "${#check_paths[@]}" ]; do
+  path="${check_paths[$index]}"
+  name="${check_names[$index]}"
+  index=$((index + 1))
+  case "$name" in
+    CLAUDE.md | */CLAUDE.md | dot_claude/*) continue ;;
+    *.md) ;;
+    *) continue ;;
+  esac
+  if said="$(markdownlint --config "$root/.markdownlint.yml" "$path" 2>&1)"; then
+    ok markdown "$name"
+  else
+    fail markdown "$name" "$(printf '%s\n' "$said" | sed "s|^$root/||")"
+  fi
+done
 
 echo
 echo "$passed ok, $failed failed"

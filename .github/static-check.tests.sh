@@ -232,6 +232,28 @@ run_check
 git -C "$clone" checkout -q -- .
 expect 'a checkout with no Markdown file fails' 1 '^FAIL +links +\*\.md'
 
+with_file 'a Markdown file that skips a heading level fails' \
+  'skipped-level.md' '# Title\n\n### Too deep\n' \
+  1 '^FAIL +markdown +skipped-level\.md'
+
+with_file 'a line over the length the rules allow fails' \
+  'long-line.md' "# Title\n\n$(printf 'word %.0s' {1..30})\n" \
+  1 '^FAIL +markdown +long-line\.md'
+
+# An agent file has its links checked and is not linted: two top-level
+# headings would be a finding anywhere else.
+with_file 'a CLAUDE.md is not linted' \
+  'certification/CLAUDE.md' '# One\n\n# Two\n' \
+  0 '^ok +links +certification/CLAUDE\.md'
+
+with_file 'a file under dot_claude is not linted' \
+  'dot_claude/extra.md' '# One\n\n# Two\n' \
+  0 '^ok +links +dot_claude/extra\.md'
+
+with_file 'a broken link in an agent file still fails' \
+  'dot_claude/broken.md' '# One\n\n[gone](#no-such-heading)\n' \
+  1 '^FAIL +links +dot_claude/broken\.md'
+
 echo
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"
