@@ -23,7 +23,7 @@ cloned into. Issues that span more than one of them are filed there.
 
 **Status: tested in a virtual machine, not yet on the machine.** The rebuild
 procedure below runs to completion in a fresh install of Ubuntu 26.10 Desktop
-in a VM on rama: [Certify the rebuild](#certify-the-rebuild) repeats that
+in a VM on rama: [Re-certify the rebuild](#re-certify-the-rebuild) repeats that
 test. See [Not done yet](#not-done-yet) for what it leaves untested.
 
 ## Principle: conventional Ubuntu
@@ -892,7 +892,9 @@ needs `~/.ssh/authorized_keys` in place before it turns passwords off.
 
 ## Playbooks
 
-Install a package or tool. Check the sources in order:
+### Install a package or tool
+
+Check the sources in order:
 
 1. `apt-cache policy name`. If Ubuntu has a usable version, add the name to
    `apt-packages.txt`.
@@ -905,35 +907,404 @@ Install a package or tool. Check the sources in order:
 
 Then `chezmoi apply`.
 
-Remove one: delete the line, then uninstall by hand (`sudo apt-get remove
+### Uninstall a package or tool
+
+Delete the line that installs it, then uninstall by hand (`sudo apt-get remove
 name`, `mise uninstall name`, or `sudo snap remove name`). No script
 uninstalls.
 
-Upgrade a language version: edit the version in
-`dot_config/mise/config.toml`, then `chezmoi apply`.
+### Upgrade a language version
 
-Test on a Ruby that is not installed: `mise install ruby@3.3`. It installs
-beside the others and changes no default. See the note on `mise prune` under
-[Updates](#updates).
+Edit the version in `dot_config/mise/config.toml`, then `chezmoi apply`.
 
-Install a VS Code extension: add its id to `vscode-extensions.txt`, then
-`chezmoi apply`.
+### Install a Ruby for one test run
 
-Change the dock: pin, unpin, or reorder in the dock itself, and change its
-settings in Settings > Ubuntu Desktop > Dock. Then run `dock-capture`, which
+To test on a Ruby that is not installed, run `mise install ruby@3.3`. It
+installs beside the others and changes no default. See the note on
+`mise prune` under [Updates](#updates).
+
+### Install a VS Code extension
+
+Add its id to `vscode-extensions.txt`, then `chezmoi apply`.
+
+### Change the dock
+
+Pin, unpin, or reorder in the dock itself, and change its settings in Settings > Ubuntu Desktop > Dock. Then run `dock-capture`, which
 rewrites `dock-favorites.txt` and `dock-settings.txt` from the live dock, and
 commit. `chezmoi status` does not report a dock changed by hand, and the next
 apply that runs script 11 puts the dock back the way the lists have it.
 Editing the lists and running `chezmoi apply` works too.
 
-Add a dock icon for a web page: copy
-`dot_local/share/private_applications/glinet.desktop` under a new name and
+### Add a dock icon for a web page
+
+Copy `dot_local/share/private_applications/glinet.desktop` under a new name and
 change `Name`, the URL in `Exec`, `Icon`, and `StartupWMClass`. Put a PNG icon
 named after the `Icon` value in `dot_local/share/icons/hicolor/SIZE/apps/`,
 where `SIZE` is the image's size, such as `256x256`. Add the launcher's file
 name to `dock-favorites.txt`, then `chezmoi apply`.
 
-Update everything: `topgrade`. See [Updates](#updates).
+### Update everything
+
+Run `topgrade`. See [Updates](#updates).
+
+### Find out what drifted
+
+Two commands compare the files chezmoi manages with the repo:
+
+```bash
+chezmoi status
+chezmoi diff
+```
+
+`verify.sh` is the stronger check: it looks at outcomes, not files. On rama,
+in a terminal:
+
+```bash
+sudo -v && ./certification/verify.sh
+```
+
+`sudo -v` first, because sshd's effective settings and the firewall's rules
+can only be read as root. Without it those two checks print `WARN` and the
+rest run. Nothing is skipped on rama: a clean run ends with 0 warnings and
+0 excluded.
+
+What `verify.sh` expects comes from the chezmoi source directory on the machine
+it runs on: the package lists, the firewall rules, the dock, the sshd settings.
+So a machine is checked against the commit it was built from, and those files
+are not repeated in the script.
+
+Each check prints one line: `PASS`, `FAIL`, `WARN` or `SKIP`. `WARN` means
+something unexpected that is worth a look. `SKIP` means the machine cannot have
+the thing at all, as the certification VM cannot be signed in to Tailscale. The last line is
+`VERIFY-COMPLETE` with the four counts, and the exit status is 1 if any check
+failed.
+
+### Main and stable
+
+A change merges to `main`. A rebuild clones `stable`. Between the two is a
+certification.
+
+| Branch | Holds | Moved by |
+| --- | --- | --- |
+| `main` | every merged change, certified or not | a pull request |
+| `stable` | the last commit that was certified | `certification/record.sh`, and nothing else |
+
+`main` is often ahead of `stable`, and that is the normal state, not a fault:
+several changes can merge and be certified together.
+
+```bash
+git fetch origin
+git log --oneline origin/stable..origin/main    # merged, not yet certified
+```
+
+rama's own chezmoi source follows `main`, not `stable`. It is the one machine
+this repo configures, so it is where the configuration is changed, and the
+second half of a certification is `verify.sh` passing on it: it has to take a
+commit before the commit can be certified. `stable` is for
+[Rebuild from nothing](#rebuild-from-nothing).
+
+A rama that has just been rebuilt is the exception: its source is on `stable`,
+which is what the rebuild cloned. `chezmoi update` there keeps following
+`stable`, and `record.sh` stops on a source that follows `stable` and says so.
+Put the source on `main` before certifying or changing anything:
+
+```bash
+chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi update
+```
+
+A ruleset stops `stable` being deleted or moved backwards. Nothing on GitHub
+can check that a commit pushed to it was certified. `record.sh` is what keeps
+that true: it moves `stable` only to a commit it has just tagged, in the same
+push as the tag.
+
+mac-dev-config has two machines and so two roles, one following `stable`. Its
+README describes them.
+
+#### The hooks
+
+That leaves one accident GitHub accepts: a commit made in a source that has
+`stable` checked out, as a rama that has just been rebuilt does, and then
+pushed. Two git hooks in `.githooks/` stop it in the clone. They are the same
+two as in mac-dev-config:
+
+| Hook | Stops | Lets through |
+| --- | --- | --- |
+| `pre-commit` | a commit while `main` or `stable` is checked out | any other branch, and a detached `HEAD`, which is what a rebase commits with |
+| `pre-push` | a push to `stable`, from any local branch, of a commit with no `certified/` tag | a commit that has the tag in this clone or gets it in the same push, which is what `record.sh` pushes |
+
+git runs a versioned hook only in a clone whose `core.hooksPath` names the
+directory. Script 13 sets that in the chezmoi source on every apply, and
+`verify.sh` checks it. `clone-repos.sh` in
+[dev-config](https://github.com/jcouball/dev-config) sets it in a working
+clone. In any other clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hooks are a guard against accidents, not a control. Each lives in one
+clone, and `--no-verify` skips it. The rulesets are the control.
+
+### Re-certify the rebuild
+
+```bash
+./certification/certify.sh                  # certify main
+./certification/certify.sh --branch <name>  # try a branch before it merges
+./certification/certify.sh --verify-only    # re-run the checks in the VM the last run left
+./certification/certify.sh --inspect        # start that VM and open a shell in it
+```
+
+It needs git, QEMU, the `kvm` group and the base image on rama, and changes
+nothing there apart from the VM's files and the logs. It can be run over ssh.
+
+A pull request does not need a certification run to merge. It needs review, and
+whatever shows the change itself works: a script run against stand-ins, a test
+of the logic, an apply in a scratch directory. The pull request says what was
+done.
+
+Certify `main` when there is something on it that a rebuild should get. On
+rama, in the chezmoi source, with `main` applied there first:
+
+```bash
+cd "$(chezmoi source-path)"
+sudo -v && chezmoi update
+./certification/certify.sh
+```
+
+That assumes the source follows `main`. On a rama that has just been rebuilt it
+follows `stable`: see [Main and stable](#main-and-stable). A run takes about
+ten minutes on rama.
+
+**What needs a run before it reaches `stable`:** anything a rebuild runs or
+reads. That is a script under `.chezmoiscripts`, one of the package lists,
+`.chezmoi.toml.tmpl`, `.chezmoiignore`, a managed config file, and `verify.sh`.
+A tightened check counts exactly as a changed script does, because the previous
+run passed a test that no longer exists.
+
+**What does not:** the README, `CLAUDE.md`, `record.sh` and the files under
+`.github`. A commit that
+changes only those can sit on `main` until the next run takes it along.
+`certify.sh`, `prepare-base-vm.sh` and `autoinstall.yaml` are tested by the
+next run they make.
+
+**One run can cover several changes.** It certifies the tip of `main`, and
+everything merged since the last tag is in that commit. When a run of several
+changes fails, the logs usually name the script. If they do not, certify the
+changes one at a time with `--branch`.
+
+**To try one change in a VM before it merges**, name its branch. This is worth
+the wait for any change to a script under `.chezmoiscripts` or to a package
+list: a clean machine finds what nothing else does, and a test of one part of
+the rebuild says nothing about the order of the whole. Run it once, after
+review, on the commit that will merge: a new commit on the branch means a new
+run. Because the checkout has to be at the branch's commit, make the run from a
+scratch clone on rama, not from the chezmoi source.
+
+The VM clones the repo from GitHub, as the README's command does, and
+`verify.sh` comes from the local checkout, copied at the start of the run. So
+for a branch the script stops before starting a VM unless all three of these
+hold:
+
+- the branch is pushed,
+- the local checkout is at the commit the branch has on GitHub, and
+- `certification/verify.sh` has no uncommitted changes.
+
+The transcripts go to `certification/logs/`, which git ignores:
+`bootstrap-<stamp>[-<branch>].log`, `verify-<stamp>[-<branch>].log`, and the
+copy of `verify.sh` that produced the second. The bootstrap log ends with the
+commit and the tree the VM built, what the VM ran, and the verdict. For a
+branch run made before a merge, put the commit, the tree and the verdict in
+the pull request.
+
+**The verdict.** CERTIFIED needs both of:
+
+- the last line `verify.sh` printed is its `VERIFY-COMPLETE` record, and the
+  record counts no failed check, and
+- the commit the VM built is the one GitHub named before the run started.
+
+The exit status of the bootstrap is reported and decides nothing. `verify.sh`
+runs whatever it was, because a script that exits 0 has proved nothing.
+
+**One run at a time.** A run holds a lock until it ends, and a second run of
+any kind stops while it is held. `prepare-base-vm.sh` holds the same lock, so
+a base image is never made or replaced under a run.
+
+**The VM is left, shut down.** A run ends by shutting its VM down, whatever
+the verdict, so the guest's 4 GB of memory goes back to rama. Its disk stays
+until the next full run, which deletes it and clones the base image again. To
+look at a machine that failed, `--inspect` starts it, opens a shell in it as
+`certuser`, and shuts it down when the shell ends.
+
+`--verify-only` never certifies. It starts the VM the last run left, re-runs
+the checks in it, and says whether they passed. It did not rebuild the VM and
+does not know which commit it holds, so its result is for looking into a
+failure. It cannot be recorded.
+
+[What certification cannot cover](#what-certification-cannot-cover) lists
+what a pass leaves untested.
+
+The script's header names each place it departs from the README's procedure:
+the account is `certuser`, and the commands are run over ssh with nobody signed
+in at the desktop; it answers the host name question with `--promptString`;
+and it always names the branch it clones, `main` or the one given with
+`--branch`, where the README's command names `stable`.
+
+#### Record a run and move stable
+
+A run gives the clean-machine result only. To record it, on rama, in the
+chezmoi source:
+
+```bash
+cd "$(chezmoi source-path)"
+sudo -v && chezmoi update       # after the merge, for a branch run
+./certification/record.sh       # --dry-run shows the tag and makes nothing
+```
+
+`record.sh` reads the logs beside it, which is right for a run of `main` made
+in the chezmoi source. A branch run is made in a scratch clone, and its logs
+are there. Give that run's bootstrap log, as the end of the run prints it:
+
+```bash
+./certification/record.sh --log ~/<scratch clone>/certification/logs/bootstrap-<stamp>-<branch>.log
+```
+
+The verify log and the copy of `verify.sh` are found beside the log named.
+
+`record.sh` reads the clean-machine result from the run's logs, then stops
+unless all of these hold:
+
+- this machine is rama,
+- the run was CERTIFIED,
+- the commit to certify is on `main` and has no `certified/` tag yet,
+- `stable` is a commit of `main`,
+- the clean machine ran the Ubuntu release rama runs,
+- its tree is the tree the clean machine built,
+- the `verify.sh` that checked the clean machine is the one at that commit,
+- the chezmoi source on rama is at that commit, with nothing uncommitted, both
+  before `verify.sh` runs and after it,
+- the tag and `stable` can be pushed from this session, and
+- `verify.sh` passes on rama with 0 warnings and 0 excluded, which is the
+  real-hardware half. A warning or an excluded check there is a check that was
+  not made.
+
+It asks for the sudo password, because `verify.sh` reads sshd's settings and
+the firewall's rules as root. So it needs a terminal: over ssh, use `ssh -t`.
+
+It then shows the tag, creates it on the commit, and pushes the tag and
+`stable` together: both arrive or neither does. The push uses the
+[deploy key](#deploy-key). It certifies the tip of `main` unless `--commit`
+names another commit, and reads the newest full run unless `--log` names
+another bootstrap log. An older commit recorded with `--commit` gets its tag
+and leaves `stable` where it is. If the trees differ, certify `main` and
+record that run.
+
+Nothing is committed, so no pull request is needed to record a certification.
+
+#### The certified run
+
+Each certification is an annotated tag on the commit it certifies, named
+`certified/<date>-<short commit>`. The tag's message holds the result:
+
+```bash
+git fetch --tags
+git tag -l 'certified/*' --sort=-creatordate | head -1    # the latest
+git tag -n99 -l 'certified/*'                             # all of them, with results
+```
+
+```text
+Certified 1a2b3c4 on 2026-11-24
+
+Clean-machine result: 72 passed, 0 failed, 0 warnings, 1 excluded
+Real-hardware result: 73 passed, 0 failed, 0 warnings, 0 excluded
+
+Machine:      VM, Ubuntu 26.10, x86_64
+Host:         rama, Ubuntu 26.10
+Built from:   main
+Tree:         <the tree of the commit>
+```
+
+A tag that exists always means both halves: the rebuild in a clean machine,
+and `verify.sh` on rama with the same commit applied. `Machine` says what the
+clean machine was, and `Host` what rama runs. `record.sh` stops unless the two
+are the same release. A tag from before 2026-12 names a container on its
+`Machine` line: those runs could not check systemd, udev, the firewall, the
+snaps or the desktop settings, which were checked on rama alone.
+
+What changed between two certifications is in the commits between their tags:
+`git log <older tag>..<newer tag>`. A tag has one more line, `Triggered by:`,
+when `record.sh` was given `--reason "<one line>"`. That is for a trigger no
+commit records: an Ubuntu upgrade, a new image, or a second run of a commit
+that has not changed.
+
+The tags are not signed. A ruleset on `certified/*` stops one being deleted or
+moved, so a record cannot change after it is made. To correct a wrong tag,
+turn the ruleset off first, on purpose.
+
+### The base image
+
+The base image is the machine every run starts from: Ubuntu Desktop, of the
+release rama runs, as its installer leaves it. Make it once, and again when
+rama moves to a new release:
+
+```bash
+./certification/prepare-base-vm.sh            # make it
+./certification/prepare-base-vm.sh --replace  # make it again
+```
+
+It needs no sudo. It needs the QEMU packages and membership of the `kvm`
+group, which the rebuild provides, and a login made since that membership was
+added. It takes about 16 minutes on rama, after a download of about 6 GB the
+first time, and rama's desktop is slow while the install runs: the guest has
+4 GB of rama's 10.
+
+The script:
+
+1. Downloads the Ubuntu Desktop ISO for the release in rama's
+   `/etc/os-release`, and checks it against Ubuntu's checksum list, whose
+   signature it checks first. The ISO is kept.
+2. Makes the certification ssh key if there is none.
+3. Installs Ubuntu from the ISO into a new disk image, unattended, as
+   [certification/autoinstall.yaml](certification/autoinstall.yaml) says.
+4. Boots a throwaway clone of the result and checks it: it answers ssh, it is
+   the release rama runs, its root is ZFS, and `sudo -v` asks for no password.
+   Only then is the image kept. The base image itself is never booted.
+5. With `--replace`, deletes the VM the last run left as it puts the new
+   image in place. That VM's disk is a clone of the old image and is no use
+   over another one. `--verify-only` and `--inspect` have nothing to start
+   until the next full run.
+
+The install asks for what [Install Ubuntu](#install-ubuntu) says to choose by
+hand: the minimal desktop, no extra software, and ZFS without encryption. The
+VM has rama's layout: an EFI partition, `/boot`, swap, and `rpool`. What it
+adds is there so that a script can drive the machine with nobody at it, and is
+no part of the rebuild:
+
+- **The account is `certuser`, not `james`.** A defect that only shows for a
+  user who is not the owner shows here.
+- **An ssh server and the certification key.** A fresh install has neither.
+- **`sudo` asks `certuser` for no password.** The account is not in the `sudo`
+  group, whose rule asks for one, and has one rule of its own.
+
+Everything is kept in `~/.local/share/ubuntu-dev-config-cert`, outside the
+repo: the ISO, the base image, the VM the last run left, and the certification
+key. That is about 14 GB before a run and about 26 GB after one.
+
+**The certification key** is `id_ed25519_rama_certvm` in that directory. It
+has no passphrase, because nobody is there to type one, and it opens only the
+VM. Its public half is in
+[private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl),
+on a line written for the account `certuser` alone. The rebuild replaces
+`~/.ssh/authorized_keys`, so without that line `certify.sh` could not log in
+again to verify the machine. If the key is lost, delete `base.qcow2`, run
+`prepare-base-vm.sh`, which makes a new key and prints its public half, and
+put that in the template.
+
+**The network.** The VM is on QEMU's user-mode network, which needs no root
+and no bridge, and is reached through a port on rama's loopback address. QEMU
+is given the subnet `192.168.76.0/24`, so the VM sees rama as `192.168.76.2`.
+The rebuild's firewall admits ssh from `192.168.0.0/16` alone, so the rule is
+exercised as rama has it, and `certify.sh` can still log in after the firewall
+is on.
 
 ## Updates
 
@@ -1030,7 +1401,7 @@ line, with its reason, as `certification/record.sh` has.
 
 **It does not replace the certification.** A passing check says the files are
 well formed. It does not say a rebuild works: it applies nothing.
-[Certify the rebuild](#certify-the-rebuild) says what needs a run before it
+[Re-certify the rebuild](#re-certify-the-rebuild) says what needs a run before it
 reaches `stable`, and a change that passes here needs it exactly as before.
 
 **It does not replace testing the change either.** What it cannot find:
@@ -1048,7 +1419,13 @@ chezmoi and of shellcheck and runs it, on pull requests to `main` and by hand
 the check fail. chezmoi does not apply a directory in the source whose name
 begins with a dot, so none of the three reaches rama's home directory.
 
-## Certify the rebuild
+## Certification
+
+An empty `chezmoi status` shows that the files chezmoi manages on rama match
+the repo. It does not show that the repo can make a rama out of a fresh
+install. So [Rebuild from nothing](#rebuild-from-nothing) is run in a virtual
+machine that starts as Ubuntu Desktop straight from its installer, and the
+result is checked there.
 
 Certification has four scripts:
 
@@ -1065,168 +1442,12 @@ Certification has four scripts:
 All four run on rama. The VM is an amd64 guest run with KVM, which an Apple
 silicon Mac cannot do at a usable speed.
 
-### The base image
+[Re-certify the rebuild](#re-certify-the-rebuild) says how to run one, and
+[The base image](#the-base-image) how to make the machine a run starts from.
 
-The base image is the machine every run starts from: Ubuntu Desktop, of the
-release rama runs, as its installer leaves it. Make it once, and again when
-rama moves to a new release:
+### What certification cannot cover
 
-```bash
-./certification/prepare-base-vm.sh            # make it
-./certification/prepare-base-vm.sh --replace  # make it again
-```
-
-It needs no sudo. It needs the QEMU packages and membership of the `kvm`
-group, which the rebuild provides, and a login made since that membership was
-added. It takes about 16 minutes on rama, after a download of about 6 GB the
-first time, and rama's desktop is slow while the install runs: the guest has
-4 GB of rama's 10.
-
-The script:
-
-1. Downloads the Ubuntu Desktop ISO for the release in rama's
-   `/etc/os-release`, and checks it against Ubuntu's checksum list, whose
-   signature it checks first. The ISO is kept.
-2. Makes the certification ssh key if there is none.
-3. Installs Ubuntu from the ISO into a new disk image, unattended, as
-   [certification/autoinstall.yaml](certification/autoinstall.yaml) says.
-4. Boots a throwaway clone of the result and checks it: it answers ssh, it is
-   the release rama runs, its root is ZFS, and `sudo -v` asks for no password.
-   Only then is the image kept. The base image itself is never booted.
-5. With `--replace`, deletes the VM the last run left as it puts the new
-   image in place. That VM's disk is a clone of the old image and is no use
-   over another one. `--verify-only` and `--inspect` have nothing to start
-   until the next full run.
-
-The install asks for what [Install Ubuntu](#install-ubuntu) says to choose by
-hand: the minimal desktop, no extra software, and ZFS without encryption. The
-VM has rama's layout: an EFI partition, `/boot`, swap, and `rpool`. What it
-adds is there so that a script can drive the machine with nobody at it, and is
-no part of the rebuild:
-
-- **The account is `certuser`, not `james`.** A defect that only shows for a
-  user who is not the owner shows here.
-- **An ssh server and the certification key.** A fresh install has neither.
-- **`sudo` asks `certuser` for no password.** The account is not in the `sudo`
-  group, whose rule asks for one, and has one rule of its own.
-
-Everything is kept in `~/.local/share/ubuntu-dev-config-cert`, outside the
-repo: the ISO, the base image, the VM the last run left, and the certification
-key. That is about 14 GB before a run and about 26 GB after one.
-
-**The certification key** is `id_ed25519_rama_certvm` in that directory. It
-has no passphrase, because nobody is there to type one, and it opens only the
-VM. Its public half is in
-[private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl),
-on a line written for the account `certuser` alone. The rebuild replaces
-`~/.ssh/authorized_keys`, so without that line `certify.sh` could not log in
-again to verify the machine. If the key is lost, delete `base.qcow2`, run
-`prepare-base-vm.sh`, which makes a new key and prints its public half, and
-put that in the template.
-
-**The network.** The VM is on QEMU's user-mode network, which needs no root
-and no bridge, and is reached through a port on rama's loopback address. QEMU
-is given the subnet `192.168.76.0/24`, so the VM sees rama as `192.168.76.2`.
-The rebuild's firewall admits ssh from `192.168.0.0/16` alone, so the rule is
-exercised as rama has it, and `certify.sh` can still log in after the firewall
-is on.
-
-### Rebuild in a VM
-
-```bash
-./certification/certify.sh                  # certify main
-./certification/certify.sh --branch <name>  # try a branch before it merges
-./certification/certify.sh --verify-only    # re-run the checks in the VM the last run left
-./certification/certify.sh --inspect        # start that VM and open a shell in it
-```
-
-It needs git, QEMU, the `kvm` group and the base image on rama, and changes
-nothing there apart from the VM's files and the logs. It can be run over ssh.
-
-A pull request does not need a certification run to merge. It needs review, and
-whatever shows the change itself works: a script run against stand-ins, a test
-of the logic, an apply in a scratch directory. The pull request says what was
-done.
-
-Certify `main` when there is something on it that a rebuild should get. On
-rama, in the chezmoi source, with `main` applied there first:
-
-```bash
-cd "$(chezmoi source-path)"
-sudo -v && chezmoi update
-./certification/certify.sh
-```
-
-That assumes the source follows `main`. On a rama that has just been rebuilt it
-follows `stable`: see [Main and stable](#main-and-stable). A run takes about
-ten minutes on rama.
-
-**What needs a run before it reaches `stable`:** anything a rebuild runs or
-reads. That is a script under `.chezmoiscripts`, one of the package lists,
-`.chezmoi.toml.tmpl`, `.chezmoiignore`, a managed config file, and `verify.sh`.
-A tightened check counts exactly as a changed script does, because the previous
-run passed a test that no longer exists.
-
-**What does not:** the README, `CLAUDE.md`, `record.sh` and the files under
-`.github`. A commit that
-changes only those can sit on `main` until the next run takes it along.
-`certify.sh`, `prepare-base-vm.sh` and `autoinstall.yaml` are tested by the
-next run they make.
-
-**One run can cover several changes.** It certifies the tip of `main`, and
-everything merged since the last tag is in that commit. When a run of several
-changes fails, the logs usually name the script. If they do not, certify the
-changes one at a time with `--branch`.
-
-**To try one change in a VM before it merges**, name its branch. This is worth
-the wait for any change to a script under `.chezmoiscripts` or to a package
-list: a clean machine finds what nothing else does, and a test of one part of
-the rebuild says nothing about the order of the whole. Run it once, after
-review, on the commit that will merge: a new commit on the branch means a new
-run. Because the checkout has to be at the branch's commit, make the run from a
-scratch clone on rama, not from the chezmoi source.
-
-The VM clones the repo from GitHub, as the README's command does, and
-`verify.sh` comes from the local checkout, copied at the start of the run. So
-for a branch the script stops before starting a VM unless all three of these
-hold:
-
-- the branch is pushed,
-- the local checkout is at the commit the branch has on GitHub, and
-- `certification/verify.sh` has no uncommitted changes.
-
-The transcripts go to `certification/logs/`, which git ignores:
-`bootstrap-<stamp>[-<branch>].log`, `verify-<stamp>[-<branch>].log`, and the
-copy of `verify.sh` that produced the second. The bootstrap log ends with the
-commit and the tree the VM built, what the VM ran, and the verdict. For a
-branch run made before a merge, put the commit, the tree and the verdict in
-the pull request.
-
-**The verdict.** CERTIFIED needs both of:
-
-- the last line `verify.sh` printed is its `VERIFY-COMPLETE` record, and the
-  record counts no failed check, and
-- the commit the VM built is the one GitHub named before the run started.
-
-The exit status of the bootstrap is reported and decides nothing. `verify.sh`
-runs whatever it was, because a script that exits 0 has proved nothing.
-
-**One run at a time.** A run holds a lock until it ends, and a second run of
-any kind stops while it is held. `prepare-base-vm.sh` holds the same lock, so
-a base image is never made or replaced under a run.
-
-**The VM is left, shut down.** A run ends by shutting its VM down, whatever
-the verdict, so the guest's 4 GB of memory goes back to rama. Its disk stays
-until the next full run, which deletes it and clones the base image again. To
-look at a machine that failed, `--inspect` starts it, opens a shell in it as
-`certuser`, and shuts it down when the shell ends.
-
-`--verify-only` never certifies. It starts the VM the last run left, re-runs
-the checks in it, and says whether they passed. It did not rebuild the VM and
-does not know which commit it holds, so its result is for looking into a
-failure. It cannot be recorded.
-
-**What a pass does not cover.**
+A pass in the VM leaves four things untested:
 
 - **The Tailscale sign-in.** It takes a person and a browser, so the VM is
   never signed in. `verify.sh` reports this one check as `SKIP` for the account
@@ -1238,193 +1459,6 @@ failure. It cannot be recorded.
 - **What the desktop shows.** The terminal font, the dock and the mouse are set
   and read back as settings. Nobody signs in at the VM's desktop to see them.
 - **Real hardware.** The VM has QEMU's devices, not rama's.
-
-The script's header names each place it departs from the README's procedure:
-the account is `certuser`, and the commands are run over ssh with nobody signed
-in at the desktop; it answers the host name question with `--promptString`;
-and it always names the branch it clones, `main` or the one given with
-`--branch`, where the README's command names `stable`.
-
-### Main and stable
-
-A change merges to `main`. A rebuild clones `stable`. Between the two is a
-certification.
-
-| Branch | Holds | Moved by |
-| --- | --- | --- |
-| `main` | every merged change, certified or not | a pull request |
-| `stable` | the last commit that was certified | `certification/record.sh`, and nothing else |
-
-`main` is often ahead of `stable`, and that is the normal state, not a fault:
-several changes can merge and be certified together.
-
-```bash
-git fetch origin
-git log --oneline origin/stable..origin/main    # merged, not yet certified
-```
-
-rama's own chezmoi source follows `main`, not `stable`. It is the one machine
-this repo configures, so it is where the configuration is changed, and the
-second half of a certification is `verify.sh` passing on it: it has to take a
-commit before the commit can be certified. `stable` is for
-[Rebuild from nothing](#rebuild-from-nothing).
-
-A rama that has just been rebuilt is the exception: its source is on `stable`,
-which is what the rebuild cloned. `chezmoi update` there keeps following
-`stable`, and `record.sh` stops on a source that follows `stable` and says so.
-Put the source on `main` before certifying or changing anything:
-
-```bash
-chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi update
-```
-
-A ruleset stops `stable` being deleted or moved backwards. Nothing on GitHub
-can check that a commit pushed to it was certified. `record.sh` is what keeps
-that true: it moves `stable` only to a commit it has just tagged, in the same
-push as the tag.
-
-mac-dev-config has two machines and so two roles, one following `stable`. Its
-README describes them.
-
-#### The hooks
-
-That leaves one accident GitHub accepts: a commit made in a source that has
-`stable` checked out, as a rama that has just been rebuilt does, and then
-pushed. Two git hooks in `.githooks/` stop it in the clone. They are the same
-two as in mac-dev-config:
-
-| Hook | Stops | Lets through |
-| --- | --- | --- |
-| `pre-commit` | a commit while `main` or `stable` is checked out | any other branch, and a detached `HEAD`, which is what a rebase commits with |
-| `pre-push` | a push to `stable`, from any local branch, of a commit with no `certified/` tag | a commit that has the tag in this clone or gets it in the same push, which is what `record.sh` pushes |
-
-git runs a versioned hook only in a clone whose `core.hooksPath` names the
-directory. Script 13 sets that in the chezmoi source on every apply, and
-`verify.sh` checks it. `clone-repos.sh` in
-[dev-config](https://github.com/jcouball/dev-config) sets it in a working
-clone. In any other clone:
-
-```bash
-git config core.hooksPath .githooks
-```
-
-The hooks are a guard against accidents, not a control. Each lives in one
-clone, and `--no-verify` skips it. The rulesets are the control.
-
-### Record a run and move stable
-
-A run gives the clean-machine result only. To record it, on rama, in the
-chezmoi source:
-
-```bash
-cd "$(chezmoi source-path)"
-sudo -v && chezmoi update       # after the merge, for a branch run
-./certification/record.sh       # --dry-run shows the tag and makes nothing
-```
-
-`record.sh` reads the logs beside it, which is right for a run of `main` made
-in the chezmoi source. A branch run is made in a scratch clone, and its logs
-are there. Give that run's bootstrap log, as the end of the run prints it:
-
-```bash
-./certification/record.sh --log ~/<scratch clone>/certification/logs/bootstrap-<stamp>-<branch>.log
-```
-
-The verify log and the copy of `verify.sh` are found beside the log named.
-
-`record.sh` reads the clean-machine result from the run's logs, then stops
-unless all of these hold:
-
-- this machine is rama,
-- the run was CERTIFIED,
-- the commit to certify is on `main` and has no `certified/` tag yet,
-- `stable` is a commit of `main`,
-- the clean machine ran the Ubuntu release rama runs,
-- its tree is the tree the clean machine built,
-- the `verify.sh` that checked the clean machine is the one at that commit,
-- the chezmoi source on rama is at that commit, with nothing uncommitted, both
-  before `verify.sh` runs and after it,
-- the tag and `stable` can be pushed from this session, and
-- `verify.sh` passes on rama with 0 warnings and 0 excluded, which is the
-  real-hardware half. A warning or an excluded check there is a check that was
-  not made.
-
-It asks for the sudo password, because `verify.sh` reads sshd's settings and
-the firewall's rules as root. So it needs a terminal: over ssh, use `ssh -t`.
-
-It then shows the tag, creates it on the commit, and pushes the tag and
-`stable` together: both arrive or neither does. The push uses the
-[deploy key](#deploy-key). It certifies the tip of `main` unless `--commit`
-names another commit, and reads the newest full run unless `--log` names
-another bootstrap log. An older commit recorded with `--commit` gets its tag
-and leaves `stable` where it is. If the trees differ, certify `main` and
-record that run.
-
-Nothing is committed, so no pull request is needed to record a certification.
-
-### The certified run
-
-Each certification is an annotated tag on the commit it certifies, named
-`certified/<date>-<short commit>`. The tag's message holds the result:
-
-```bash
-git fetch --tags
-git tag -l 'certified/*' --sort=-creatordate | head -1    # the latest
-git tag -n99 -l 'certified/*'                             # all of them, with results
-```
-
-```text
-Certified 1a2b3c4 on 2026-11-24
-
-Clean-machine result: 72 passed, 0 failed, 0 warnings, 1 excluded
-Real-hardware result: 73 passed, 0 failed, 0 warnings, 0 excluded
-
-Machine:      VM, Ubuntu 26.10, x86_64
-Host:         rama, Ubuntu 26.10
-Built from:   main
-Tree:         <the tree of the commit>
-```
-
-A tag that exists always means both halves: the rebuild in a clean machine,
-and `verify.sh` on rama with the same commit applied. `Machine` says what the
-clean machine was, and `Host` what rama runs. `record.sh` stops unless the two
-are the same release. A tag from before 2026-12 names a container on its
-`Machine` line: those runs could not check systemd, udev, the firewall, the
-snaps or the desktop settings, which were checked on rama alone.
-
-What changed between two certifications is in the commits between their tags:
-`git log <older tag>..<newer tag>`. A tag has one more line, `Triggered by:`,
-when `record.sh` was given `--reason "<one line>"`. That is for a trigger no
-commit records: an Ubuntu upgrade, a new image, or a second run of a commit
-that has not changed.
-
-The tags are not signed. A ruleset on `certified/*` stops one being deleted or
-moved, so a record cannot change after it is made. To correct a wrong tag,
-turn the ruleset off first, on purpose.
-
-### Verify the machine
-
-On rama, in a terminal:
-
-```bash
-sudo -v && ./certification/verify.sh
-```
-
-`sudo -v` first, because sshd's effective settings and the firewall's rules
-can only be read as root. Without it those two checks print `WARN` and the
-rest run. Nothing is skipped on rama: a clean run ends with 0 warnings and
-0 excluded.
-
-What `verify.sh` expects comes from the chezmoi source directory on the machine
-it runs on: the package lists, the firewall rules, the dock, the sshd settings.
-So a machine is checked against the commit it was built from, and those files
-are not repeated in the script.
-
-Each check prints one line: `PASS`, `FAIL`, `WARN` or `SKIP`. `WARN` means
-something unexpected that is worth a look. `SKIP` means the machine cannot have
-the thing at all, as the certification VM cannot be signed in to Tailscale. The last line is
-`VERIFY-COMPLETE` with the four counts, and the exit status is 1 if any check
-failed.
 
 ## Differences from mac-dev-config
 
