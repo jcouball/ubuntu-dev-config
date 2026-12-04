@@ -29,7 +29,7 @@ jobs:
 
       # The newest release of each. Put first on the PATH, ahead of whatever
       # the runner image has.
-      - name: Install the newest chezmoi, shellcheck and lychee
+      - name: Install the newest chezmoi, shellcheck, lychee and markdownlint
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -51,6 +51,8 @@ jobs:
           "$tools/chezmoi" --version
           "$tools/shellcheck" --version
           "$tools/lychee" --version
+          npm install --global --no-fund --no-audit markdownlint-cli
+          markdownlint --version
 
       # zsh, for `zsh -n` on the zsh files. rama has it from apt-packages.txt.
       - name: Install zsh if the runner has none
