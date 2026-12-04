@@ -29,7 +29,7 @@ jobs:
 
       # The newest release of each. Put first on the PATH, ahead of whatever
       # the runner image has.
-      - name: Install the newest chezmoi and shellcheck
+      - name: Install the newest chezmoi, shellcheck and lychee
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -43,9 +43,14 @@ jobs:
             --pattern 'shellcheck-v*.linux.x86_64.tar.xz' --dir "$tools"
           tar -xJf "$tools"/shellcheck-v*.linux.x86_64.tar.xz -C "$tools" \
             --strip-components=1 --wildcards '*/shellcheck'
+          gh release download --repo lycheeverse/lychee \
+            --pattern 'lychee-x86_64-unknown-linux-gnu.tar.gz' --dir "$tools"
+          tar -xzf "$tools/lychee-x86_64-unknown-linux-gnu.tar.gz" -C "$tools" \
+            --strip-components=1 --wildcards '*/lychee'
           echo "$tools" >>"$GITHUB_PATH"
           "$tools/chezmoi" --version
           "$tools/shellcheck" --version
+          "$tools/lychee" --version
 
       # zsh, for `zsh -n` on the zsh files. rama has it from apt-packages.txt.
       - name: Install zsh if the runner has none

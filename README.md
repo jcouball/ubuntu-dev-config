@@ -674,6 +674,7 @@ LICENSE.txt                        MIT (ignored)
 .chezmoiexternal.toml              powerlevel10k, the jcouball/scripts utilities, the MesloLGS NF font
 .chezmoiignore                     keeps the ignored files out of the home directory
 .gitattributes                     * text=auto eol=lf
+.lychee.toml                       how the static check has lychee read links: offline, headings checked
 .gitignore
 .githooks/pre-commit               stops a commit on main or stable
 .githooks/pre-push                 stops a push to stable of a commit that was not certified
@@ -1474,6 +1475,7 @@ again on the result.
 | zsh -n | every zsh file: `*.zsh`, a file whose first line names `zsh`, and zsh's startup files, `dot_zshrc` and the like | a syntax error |
 | shellcheck | the same files | any finding, notes included |
 | validate | every `*.toml`, `*.json`, `*.yml` and `*.yaml`, the rendered ones included, by having chezmoi read it | a file that does not parse |
+| links | every `*.md`, with [lychee](https://lychee.cli.rs), as `.lychee.toml` says | a link to a file that is not in the repo, or to a heading its file does not have |
 
 Run it on rama before pushing, from the checkout being changed:
 
@@ -1481,11 +1483,11 @@ Run it on rama before pushing, from the checkout being changed:
 ./.github/static-check.sh
 ```
 
-It needs git, chezmoi, shellcheck and zsh on the `PATH` and stops if one is
-missing, so that a local run and the pull request's run check the same things.
-rama has shellcheck and zsh from `apt-packages.txt`. Rendering reads the machine it
-runs on, because a template may call a program, as `.chezmoi.toml.tmpl` calls
-`hostname`.
+It needs git, chezmoi, shellcheck, zsh and lychee on the `PATH` and stops if
+one is missing, so that a local run and the pull request's run check the same
+things. rama has shellcheck and zsh from `apt-packages.txt`, and lychee from
+mise. Rendering reads the machine it runs on, because a template may call a
+program, as `.chezmoi.toml.tmpl` calls `hostname`.
 
 The two runs can still differ in one way. rama's shellcheck is the one Ubuntu
 packages, and the runner installs the newest release. When a new release adds
@@ -1505,14 +1507,18 @@ reaches `stable`, and a change that passes here needs it exactly as before.
 - **Anything but a syntax error in a zsh file or a startup file.** Those get
   `zsh -n` or `bash -n` and no lint, because shellcheck does not read zsh, and a
   startup file has no first line to say which shell to lint it for.
+- **A broken link to another repo or to a web page.** The links step follows
+  no web address, so a heading renamed in mac-dev-config can still break a
+  link from this README.
 
 **The pieces.** `.github/static-check.sh` is the check.
 `.github/workflows/continuous_integration.yml` gets the newest release of
-chezmoi and of shellcheck and runs it, on pull requests to `main` and by hand
+chezmoi, of shellcheck and of lychee and runs it, on pull requests to `main` and by hand
 (`gh workflow run "Continuous Integration" --ref <branch>`).
 `.github/static-check.tests.sh` shows that each kind of mistake above makes
-the check fail. chezmoi does not apply a directory in the source whose name
-begins with a dot, so none of the three reaches rama's home directory.
+the check fail. `.lychee.toml` holds the settings of the links step. chezmoi
+does not apply a file or a directory in the source whose name begins with a
+dot, so none of these reaches rama's home directory.
 
 ## Certification
 
