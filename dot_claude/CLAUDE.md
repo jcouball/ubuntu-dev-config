@@ -34,13 +34,13 @@ machine's subsection that are about reaching it do not apply there.
 
 ## Every machine
 
-- Reach another machine with `ssh neuromancer`, `ssh cortex`,
-  `ssh rama` or `ssh sophon`. `~/.ssh/config` has a block for each,
-  with key auth.
+- Each machine is reached by name: `neuromancer`, `cortex`, `rama`,
+  `sophon`. `~/.ssh/config` has a block for each, with key auth. Rex
+  and plain `ssh` both log in through it.
 - The private keys are on one machine at a time, the primary
   development machine, so the machine you are on may hold no key for
-  another. If `ssh <name>` is refused or asks for a password, say so
-  and ask me. Never copy, move or create a private key, and never add
+  another. If a login is refused or asks for a password, say so and
+  ask me. Never copy, move or create a private key, and never add
   a line to an `authorized_keys` file.
 - `gh` is logged in on the primary development machine, and on a Mac
   that records certifications. `gh auth status` says whether the
@@ -64,6 +64,50 @@ machine's subsection that are about reaching it do not apply there.
   command line. Never stop processes by name: something else on the
   machine may own them.
 
+## Working on another machine
+
+Do remote work through Rex. Every machine has the `rex` command, and
+the first connection to a machine starts a Rex server there. The
+server holds the terminal a command runs in, so a job carries on when
+the connection drops.
+
+- **One session for each task.** Create it with a label that names the
+  task, run everything in it, and end it once the result is reported:
+
+  ```sh
+  rex -S ssh://rama new agent-pr-123-tests
+  rex -S ssh://rama run -s agent-pr-123-tests --wait --keep-open --json -- <command>
+  rex -S ssh://rama capture -b <block id> --unwrap --trim
+  rex -S ssh://rama kill agent-pr-123-tests
+  ```
+
+- **The exit status** of `run --wait` is the command's own. `--json`
+  prints the id of the block the command runs in, and `--keep-open`
+  keeps that block after the command ends, which `capture` needs.
+- **`capture` returns what the terminal showed:** standard output and
+  standard error together, without colour codes. For output that is
+  long or will be parsed, have the command write a file and fetch it.
+- **Files go both ways with `rex cp`,** between this machine and one
+  server, and with `-r` so do directories. The server's side starts
+  with a colon and is relative to the home directory there:
+  `rex -S ssh://rama cp -s <label> :<remote path> <local path>`.
+  The copy needs a session on the server, so name the task's. Between
+  two other machines, copy to this one and then on.
+- **A job of more than a few minutes:** leave out `--wait`, keep the
+  block id, and collect the status later with
+  `rex -S ssh://rama wait <block id>`.
+- **When `run --wait` or `wait` fails, read the error text before
+  anything else.** Exit 4 with "server went away" means the connection
+  dropped and the job is still running: `wait` on its block again and
+  the job's real status comes back.
+- **The sessions on a server are mine as well as yours.** Act only on a
+  session you created. `rex server stop` ends every session on the
+  machine, so it is mine to run.
+- **Plain `ssh` is the fallback,** for two cases: a task that needs
+  administrator rights on sophon, where a Rex terminal has none, and a
+  Rex command that itself fails, as distinct from the command it ran.
+  Say in the report which of the two was used, and why.
+
 ## sophon (Windows)
 
 - Windows 11 Pro, x64. Use it for testing on Windows.
@@ -75,8 +119,9 @@ machine's subsection that are about reaching it do not apply there.
   ask me to run it; never report a Windows run that did not happen.
 - The remote shell is PowerShell 7, not cmd or bash. Write remote
   commands in PowerShell syntax and wrap them in single quotes locally
-  so the local shell does not expand `$` variables:
-  `ssh sophon '$PSVersionTable'`.
+  so the local shell does not expand `$` variables. Through Rex:
+  `rex -S ssh://sophon run ... -- pwsh -NoProfile -Command '$PSVersionTable'`.
+  Over ssh: `ssh sophon '$PSVersionTable'`.
   `&` backgrounds a job; chain with `;` or `&&`.
 - `bash` on the PATH is the WSL launcher (Ubuntu, WSL 2), not Git Bash.
   Don't use it for Windows testing.
@@ -86,14 +131,14 @@ machine's subsection that are about reaching it do not apply there.
   changes, not the chezmoi source: don't read the machine's
   configuration from it or edit it.
 - An ssh session to sophon is an administrator session, and needs no
-  password to act as one.
+  password to act as one. A Rex terminal on sophon is not.
 
 ### Rubies and gems on sophon
 
-- `mise` is on the PATH in an ssh session: windows-dev-config keeps its `bin`
-  folder on the user PATH. `mise ls ruby` lists the installed Rubies. If
-  `mise` is ever not found, a winget upgrade has dropped the entry; call it
-  by full path,
+- `mise` is on the PATH in a Rex terminal and in an ssh session:
+  windows-dev-config keeps its `bin` folder on the user PATH.
+  `mise ls ruby` lists the installed Rubies. If `mise` is ever not
+  found, a winget upgrade has dropped the entry; call it by full path,
   `$env:LOCALAPPDATA\Microsoft\WinGet\Packages\jdx.mise_Microsoft.Winget.Source_8wekyb3d8bbwe\mise\bin\mise.exe`,
   and tell me.
 - Call a Ruby by full path, to pick the version:
@@ -114,7 +159,7 @@ machine's subsection that are about reaching it do not apply there.
   the scratch copy, delete the lockfile and let Bundler 2 resolve, or
   run the tool without Bundler if its gems are already installed.
 
-### Working on sophon over ssh
+### Working on sophon
 
 - Repos are cloned directly under `C:\Users\james` (for example
   `process_executer`, `ruby-git`, `jruby`). Check for an existing
@@ -126,6 +171,13 @@ machine's subsection that are about reaching it do not apply there.
   (`git bundle create pr.bundle main..<branch>`, naming the branch, not
   `HEAD`), clone the existing checkout into the scratch directory, and
   `git fetch` the bundle there.
+- Never stop processes by name here (`Get-Process ruby | Stop-Process`,
+  `taskkill /IM`).
+
+### When plain ssh is used on sophon
+
+A job run through Rex needs none of this: the Rex server holds it.
+
 - Windows sshd kills everything a session started when the session
   closes, including `Start-Process` children. For a job longer than a
   few minutes, start it detached with
@@ -141,14 +193,12 @@ machine's subsection that are about reaching it do not apply there.
   to return when their stderr is a pipe, which PowerShell's `2>&1`
   makes. Run them bare or with output sent to a file. A hung one stays
   running after the session ends: find it and stop it by process id.
-- Never stop processes by name here (`Get-Process ruby | Stop-Process`,
-  `taskkill /IM`).
 
 ## rama (Ubuntu)
 
 - Ubuntu, x64. The remote shell is zsh. Tools are managed by mise
   (Ruby, Node, Python, Go, Rust), and Docker is installed.
-- sudo needs my password, and an ssh session cannot type it. Anything
+- sudo needs my password, and a remote session cannot type it. Anything
   that needs sudo is mine to run: `chezmoi update` and
   ubuntu-dev-config's `certification/record.sh` among them. Ask me,
   and say what to run.
@@ -156,9 +206,9 @@ machine's subsection that are about reaching it do not apply there.
 ## Neuromancer and cortex (macOS)
 
 - Both are Apple silicon Macs. The remote shell is zsh, and a command
-  run over ssh has Homebrew and asdf on its `PATH`. Repos are cloned
-  under `~/github/<owner>/<repo>`.
-- sudo needs my password, and an ssh session cannot type it. Anything
+  run through Rex or over ssh has Homebrew and asdf on its `PATH`.
+  Repos are cloned under `~/github/<owner>/<repo>`.
+- sudo needs my password, and a remote session cannot type it. Anything
   that needs sudo is mine to run: mac-dev-config's
   `certification/record.sh`, and `chezmoi update` when a script in it
   asks for sudo. Ask me, and say what to run.
