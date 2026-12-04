@@ -23,7 +23,7 @@ cloned into. Issues that span more than one of them are filed there.
 
 **Status: tested in a virtual machine, not yet on the machine.** The rebuild
 procedure below runs to completion in a fresh install of Ubuntu 26.10 Desktop
-in a VM on rama: [Re-certify the rebuild](#re-certify-the-rebuild) repeats that
+in a VM on rama. [Re-certify the rebuild](#re-certify-the-rebuild) repeats that
 test. See [Not done yet](#not-done-yet) for what it leaves untested.
 
 ## Contents
@@ -98,7 +98,7 @@ match each by what it asks.
 Why these:
 
 - **26.10, not 26.04 LTS.** 26.10 is what the scripts have run on. It is an
-  interim release: see [Updates](#updates) for when it has to be upgraded.
+  interim release. See [Updates](#updates) for when it has to be upgraded.
 - **The minimal desktop and no extras.** The lists in this repo are the whole
   inventory of what is installed on top of Ubuntu. The Inspiron's Intel
   graphics needs no proprietary driver.
@@ -117,9 +117,9 @@ Why these:
 
 ## Rebuild from nothing
 
-On the fresh install, in a terminal on the desktop: a fresh install has no ssh
-server. The scripts that set the terminal font, the dock, and the mouse need
-the user's session bus, which a terminal there has.
+Run this on the fresh install, in a terminal on the desktop, because a fresh
+install has no ssh server. The scripts that set the terminal font, the dock,
+and the mouse need the user's session bus, which a terminal there has.
 
 ```bash
 # 1. What the next command needs.
@@ -143,7 +143,7 @@ the dock.
 The temporary chezmoi in `/tmp` is only for this first run. mise installs the
 permanent one.
 
-Run `sudo -v` first and never `sudo chezmoi apply`: chezmoi would write
+Run `sudo -v` first and never `sudo chezmoi apply`, which would write
 root-owned files into the home directory. The scripts call `sudo` themselves
 where they need it.
 
@@ -155,19 +155,19 @@ unchanged.
 
 Afterwards, by hand:
 
-1. Give the machines that will drive rama the key: see
+1. Give the machines that will drive rama the key. See
    [Set up a client](#set-up-a-client).
-2. Sign in to Tailscale, so rama can be reached from outside the LAN: see
+2. Sign in to Tailscale, so rama can be reached from outside the LAN. See
    [Tailscale](#tailscale).
 3. Log out and back in so the login shell change and the `docker` and `kvm`
    group memberships take effect.
 4. Log into 1Password.
 5. Sign in to mail in Thunderbird, and set View > Layout to Classic View.
 6. Run `claude` to sign in. Run `gh auth login` only if rama is the primary
-   development machine: see
+   development machine. See
    [Change the primary development machine](#change-the-primary-development-machine).
 7. Sign in to VS Code with GitHub and turn on Settings Sync.
-8. Sign in to Telegram: scan its QR code from the phone app.
+8. Sign in to Telegram by scanning its QR code from the phone app.
 9. In Warp, set Terminal font to `MesloLGS NF` under Settings > Appearance >
    Text. Warp does not sync or restore the setting, and script
    `after_07_terminal_font` sets the font only for Ptyxis.
@@ -249,8 +249,8 @@ chezmoi status
 chezmoi diff
 ```
 
-`verify.sh` is the stronger check: it looks at outcomes, not files. On rama,
-in a terminal:
+`verify.sh` is the stronger check, because it looks at outcomes, not files.
+On rama, in a terminal:
 
 ```bash
 sudo -v && ./certification/verify.sh
@@ -258,7 +258,7 @@ sudo -v && ./certification/verify.sh
 
 `sudo -v` first, because sshd's effective settings and the firewall's rules
 can only be read as root. Without it those two checks print `WARN` and the
-rest run. Nothing is skipped on rama: a clean run ends with 0 warnings and
+rest run. Nothing is skipped on rama, so a clean run ends with 0 warnings and
 0 excluded.
 
 What `verify.sh` expects comes from the chezmoi source directory on the machine
@@ -282,8 +282,8 @@ certification.
 | `main` | every merged change, certified or not | a pull request |
 | `stable` | the last commit that was certified | `certification/record.sh`, and nothing else |
 
-`main` is often ahead of `stable`, and that is the normal state, not a fault:
-several changes can merge and be certified together.
+`main` is often ahead of `stable`, and that is the normal state, not a fault,
+because several changes can merge and be certified together.
 
 ```bash
 git fetch origin
@@ -291,12 +291,12 @@ git log --oneline origin/stable..origin/main    # merged, not yet certified
 ```
 
 rama's own chezmoi source follows `main`, not `stable`. It is the one machine
-this repo configures, so it is where the configuration is changed, and the
-second half of a certification is `verify.sh` passing on it: it has to take a
+this repo configures, so it is where the configuration is changed. The second
+half of a certification is `verify.sh` passing on it, so it has to take a
 commit before the commit can be certified. `stable` is for
 [Rebuild from nothing](#rebuild-from-nothing).
 
-A rama that has just been rebuilt is the exception: its source is on `stable`,
+A rama that has just been rebuilt is the exception. Its source is on `stable`,
 which is what the rebuild cloned. `chezmoi update` there keeps following
 `stable`, and `record.sh` stops on a source that follows `stable` and says so.
 Put the source on `main` before certifying or changing anything:
@@ -307,7 +307,7 @@ chezmoi git -- fetch origin && chezmoi git -- switch main && sudo -v && chezmoi 
 
 A ruleset stops `stable` being deleted or moved backwards. Nothing on GitHub
 can check that a commit pushed to it was certified. `record.sh` is what keeps
-that true: it moves `stable` only to a commit it has just tagged, in the same
+that true. It moves `stable` only to a commit it has just tagged, in the same
 push as the tag.
 
 mac-dev-config has two machines and so two roles, one following `stable`. Its
@@ -365,7 +365,7 @@ sudo -v && chezmoi update
 ```
 
 That assumes the source follows `main`. On a rama that has just been rebuilt it
-follows `stable`: see [Main and stable](#main-and-stable). A run takes about
+follows `stable`. See [Main and stable](#main-and-stable). A run takes about
 ten minutes on rama.
 
 **What needs a run before it reaches `stable`:** anything a rebuild runs or
@@ -387,11 +387,11 @@ changes one at a time with `--branch`.
 
 **To try one change in a VM before it merges**, name its branch. This is worth
 the wait for any change to a script under `.chezmoiscripts` or to a package
-list: a clean machine finds what nothing else does, and a test of one part of
-the rebuild says nothing about the order of the whole. Run it once, after
-review, on the commit that will merge: a new commit on the branch means a new
-run. Because the checkout has to be at the branch's commit, make the run from a
-scratch clone on rama, not from the chezmoi source.
+list, because a clean machine finds what nothing else does, and a test of one
+part of the rebuild says nothing about the order of the whole. Run it once,
+after review, on the commit that will merge. A new commit on the branch means
+a new run. Because the checkout has to be at the branch's commit, make the run
+from a scratch clone on rama, not from the chezmoi source.
 
 The VM clones the repo from GitHub, as the README's command does, and
 `verify.sh` comes from the local checkout, copied at the start of the run. So
@@ -481,10 +481,10 @@ unless all of these hold:
   not made.
 
 It asks for the sudo password, because `verify.sh` reads sshd's settings and
-the firewall's rules as root. So it needs a terminal: over ssh, use `ssh -t`.
+the firewall's rules as root. So it needs a terminal. Over ssh, use `ssh -t`.
 
 It then shows the tag, creates it on the commit, and pushes the tag and
-`stable` together: both arrive or neither does. The push uses the
+`stable` together, so both arrive or neither does. The push uses the
 [deploy key](#deploy-key). It certifies the tip of `main` unless `--commit`
 names another commit, and reads the newest full run unless `--log` names
 another bootstrap log. An older commit recorded with `--commit` gets its tag
@@ -520,7 +520,7 @@ A tag that exists always means both halves: the rebuild in a clean machine,
 and `verify.sh` on rama with the same commit applied. `Machine` says what the
 clean machine was, and `Host` what rama runs. `record.sh` stops unless the two
 are the same release. A tag from before 2026-12 names a container on its
-`Machine` line: those runs could not check systemd, udev, the firewall, the
+`Machine` line. Those runs could not check systemd, udev, the firewall, the
 snaps or the desktop settings, which were checked on rama alone.
 
 What changed between two certifications is in the commits between their tags:
@@ -535,9 +535,9 @@ turn the ruleset off first, on purpose.
 
 ### The base image
 
-The base image is the machine every run starts from: Ubuntu Desktop, of the
-release rama runs, as its installer leaves it. Make it once, and again when
-rama moves to a new release:
+The base image is the machine every run starts from. It is Ubuntu Desktop, of
+the release rama runs, as its installer leaves it. Make it once, and again
+when rama moves to a new release:
 
 ```bash
 ./certification/prepare-base-vm.sh            # make it
@@ -547,8 +547,8 @@ rama moves to a new release:
 It needs no sudo. It needs the QEMU packages and membership of the `kvm`
 group, which the rebuild provides, and a login made since that membership was
 added. It takes about 16 minutes on rama, after a download of about 6 GB the
-first time, and rama's desktop is slow while the install runs: the guest has
-4 GB of rama's 10.
+first time, and rama's desktop is slow while the install runs, because the
+guest has 4 GB of rama's 10.
 
 The script:
 
@@ -727,7 +727,7 @@ chezmoi skips the entries that begin with a dot without being told.
 ### Scripts
 
 chezmoi runs these in order during `chezmoi apply`. All but script 13 are
-`run_onchange_`: each runs again only when its rendered content changes.
+`run_onchange_`, so each runs again only when its rendered content changes.
 Script 13 is `run_`, and runs on every apply.
 
 | Script | What it does | Re-runs when |
@@ -754,8 +754,8 @@ needs `~/.ssh/authorized_keys` in place before it turns passwords off.
 
 ## Which shell
 
-zsh is the login shell: script `before_02_set_login_shell` sets it. The prompt
-is [powerlevel10k](https://github.com/romkatv/powerlevel10k).
+zsh is the login shell, and script `before_02_set_login_shell` sets it. The
+prompt is [powerlevel10k](https://github.com/romkatv/powerlevel10k).
 
 ### PATH is set in .zshenv
 
@@ -785,10 +785,10 @@ close to root access. Three things limit who gets one, the same three
 - **LAN and tailnet only.** ufw blocks every inbound connection except the
   rules in [ufw-rules.txt](ufw-rules.txt), which allow port 22 from
   `192.168.0.0/16` and from IPv6 link-local addresses. A machine on the tailnet
-  reaches port 22 with no rule, because ufw does not filter the tailnet: see
+  reaches port 22 with no rule, because ufw does not filter the tailnet. See
   [Tailscale](#tailscale).
 
-Forwarding is off: `DisableForwarding yes` covers ports, the agent, X11, and
+Forwarding is off. `DisableForwarding yes` covers ports, the agent, X11, and
 tunnels, and no key option can turn it back on. Use `scp` or `sftp` to move
 files; both still work.
 
@@ -808,13 +808,13 @@ private, publish it on the loopback address: `-p 127.0.0.1:8080:80`.
 
 **The firewall blocks everything else inbound from the LAN.** A dev server or
 Redis on rama is unreachable from another machine on the LAN until it has a
-rule: see [Open a port](#open-a-port). Connections from rama to itself,
+rule. See [Open a port](#open-a-port). Connections from rama to itself,
 outbound connections, ping, and `rama.local` name lookups need no rule.
 
 ### Tailscale
 
 rama is on a tailnet, the Tailscale network the other machines are signed in
-to, and has a name there: `rama`. That is what makes `ssh rama` work from
+to, and has the name `rama` there. That is what makes `ssh rama` work from
 outside the LAN. Script 03 registers Tailscale's apt repository and installs
 the package. The package enables `tailscaled`, which starts at boot, so rama is
 back on the tailnet after a restart with nobody logged in.
@@ -845,14 +845,14 @@ sophon over the LAN.
 What limits the tailnet is who is on it. Only machines signed in to this
 tailnet can send anything, and the tailnet's access rules, in the admin
 console, say which of them may reach which ports. Those rules are not managed
-here, and by default they allow everything. They are left that way on purpose:
-only the owner's devices are signed in to the tailnet, and each may reach the
-others. To keep a service off the tailnet, bind it to the loopback address or
-to rama's LAN address.
+here, and by default they allow everything. They are left that way on purpose,
+because only the owner's devices are signed in to the tailnet, and each may
+reach the others. To keep a service off the tailnet, bind it to the loopback
+address or to rama's LAN address.
 
 **Check a machine that has restarted with `ssh <name> hostname`, not
 `tailscale ping`.** From the Mac app, `tailscale ping` to a machine that has
-just restarted fails until some other connection is made to it:
+just restarted fails until some other connection is made to it. See
 [dev-config#7](https://github.com/jcouball/dev-config/issues/7).
 
 ### Rex
@@ -860,8 +860,8 @@ just restarted fails until some other connection is made to it:
 [Rex](https://www.superlogical.com/rex/) is a terminal with a server behind
 it. The server holds the sessions, so a terminal opened on rama from another
 machine keeps running when that machine disconnects or sleeps, and can be
-picked up again later. rama has the server only: there is no Linux client
-yet.
+picked up again later. rama has the server only, because there is no Linux
+client yet.
 
 **Clients connect over ssh, and nothing else.** A client runs
 `rex -S ssh://rama ...`, which logs in with the key and `Host` block the
@@ -874,7 +874,7 @@ package ships a personal server as two systemd user units, `rex.socket` and
 `rex.service`, and enables neither. Script 14 enables `rex.socket`, so the
 first connection starts the server, and turns on lingering for the account.
 It does not run `rex server install`, which can write its own copies of the
-units to `~/.config/systemd/user`: a copy there is used instead of the
+units to `~/.config/systemd/user`. A copy there is used instead of the
 package's and does not change when the package does. Script 14 stops if it
 finds one.
 
@@ -887,7 +887,7 @@ boot. It applies to the account's other user services as well, not only Rex.
 account, system units for a shared server and a login server, a PAM file for
 the login server, `/etc/ssh/ssh_config.d/50-rex.conf`, and two terminfo
 entries. The system units stay off, and `verify.sh` fails if one is on. The
-ssh file applies to every account's outgoing ssh: it sets `TERM` to
+ssh file applies to every account's outgoing ssh. It sets `TERM` to
 `xterm-256color` for a connection made from a Rex terminal to a host that
 does not know Rex's terminal type.
 
@@ -901,14 +901,14 @@ systemctl --user daemon-reload
 systemctl --user restart rex.service
 ```
 
-`rex server stop` does not last here: with the socket enabled, the next
-connection starts the server again. `journalctl --user -u rex` has its log.
+`rex server stop` does not last here, because with the socket enabled the
+next connection starts the server again. `journalctl --user -u rex` has its log.
 
 ### Set up a client
 
 The key is already listed in `private_dot_ssh/private_authorized_keys.tmpl`, so a
 client needs only its own copy of the private half. Nothing changes on rama.
-The client is the primary development machine: set one up when a machine
+The client is the primary development machine, so set one up when a machine
 takes that role. When it gives the role up, take the key off it as
 [Connect from rama to another machine](#connect-from-rama-to-another-machine)
 describes for rama: `ssh-add -d` if the agent holds it, then delete the file.
@@ -940,7 +940,7 @@ Host rama
 
 `rama` is the name rama has on the tailnet, so the block works from anywhere
 the client has a network. It needs Tailscale running on the client and on
-rama: see [Tailscale](#tailscale). With it off at either end, name the LAN
+rama. See [Tailscale](#tailscale). With it off at either end, name the LAN
 address from a client on the LAN: `ssh -o HostName=rama.local rama`.
 
 Check from the client: `ssh rama 'ruby -v'` prints mise's Ruby.
@@ -968,7 +968,7 @@ To give rama the key for cortex:
    ssh-keygen -p -f ~/.ssh/id_ed25519_cortex
    ```
 
-   It asks for the old passphrase, and twice for a new one: press Enter both
+   It asks for the old passphrase, and twice for a new one. Press Enter both
    times. The copy on Neuromancer keeps its passphrase.
 
 3. On rama, connect: `ssh cortex`.
@@ -997,9 +997,9 @@ ssh-add ~/.ssh/id_ed25519_cortex
 systemd starts that agent for the user, at `$XDG_RUNTIME_DIR/openssh_agent`.
 A shell reached over ssh is not told where it is, so `.zshenv` and `.bashrc`
 set `SSH_AUTH_SOCK` to it when nothing else has. A value that is already set
-is kept: the desktop session is given GNOME's agent, at
+is kept, because the desktop session is given GNOME's agent, at
 `$XDG_RUNTIME_DIR/gcr/ssh`. An ssh session never arrives with one, because
-rama's sshd refuses agent forwarding (`DisableForwarding yes`): `ssh -A rama`
+rama's sshd refuses agent forwarding (`DisableForwarding yes`). `ssh -A rama`
 gets rama's own agent like any other session.
 
 Once means once for as long as someone is logged in. The agent belongs to the
@@ -1029,8 +1029,8 @@ the key out if it is there, and then delete the file:
    ```
 
    Left in, the agent's copy goes on working for as long as the agent runs,
-   however the key got there. Skip this step for a key that is not listed:
-   `ssh-add -d` then fails with `agent refused operation`.
+   however the key got there. Skip this step for a key that is not listed,
+   because `ssh-add -d` then fails with `agent refused operation`.
 3. Delete the file:
 
    ```bash
@@ -1082,12 +1082,12 @@ key.
 Delete its line from `private_dot_ssh/private_authorized_keys.tmpl` and run
 `chezmoi apply`. sshd reads the file on every login, so the key stops working
 at once, on every machine that holds a copy. A session the key already opened
-stays open: `loginctl list-sessions` lists them and
+stays open. `loginctl list-sessions` lists them and
 `sudo loginctl terminate-session ID` ends one.
 
 ### Change the primary development machine
 
-One machine at a time is the primary development machine: the one the
+One machine at a time is the primary development machine, the one the
 configuration repos are worked on from. Today it is Neuromancer. Any of the
 four can take the role. What follows the role, on rama:
 
@@ -1101,10 +1101,10 @@ rama's chezmoi source follows `main` either way, and its
 
 `gh` holds the account's GitHub login, which can write to every repository the
 account can. So it is logged in only where the work needs it, like the keys.
-rama needs it for nothing else: `record.sh` pushes with the
+rama needs it for nothing else, because `record.sh` pushes with the
 [deploy key](#deploy-key), and `chezmoi update` fetches a public repo.
 
-topgrade runs the same either way: its `gh` extensions step reports `SKIPPED`
+topgrade runs the same either way. Its `gh` extensions step reports `SKIPPED`
 where `gh` is logged out.
 
 The new machine takes the role before the old one gives it up, so the keys can
@@ -1122,13 +1122,13 @@ be copied from one to the other.
 
 1. Take the other machines' keys away, as the same section says: `ssh-add -d`
    if the agent holds it, then delete the file. The deploy key is not one of
-   them and stays: `record.sh` pushes with it.
+   them and stays, because `record.sh` pushes with it.
 2. Run `gh auth logout`, at the desktop or in an ssh session while james is
    logged in there.
 
 **Then say where the role went.** Each of the three READMEs names the primary
 development machine, in this section and wherever it says "which is
-Neuromancer": change those. Then update the 1Password secure note "Lost or
+Neuromancer". Change those. Then update the 1Password secure note "Lost or
 stolen machine, and drive disposal", which lists what each machine holds.
 
 ### Open a port
@@ -1143,7 +1143,7 @@ allow from 192.168.0.0/16 to any port 3000 proto tcp
 `sudo ufw status` shows the rules in force. For a port needed once, run `sudo
 ufw allow ...` by hand and delete the rule afterwards.
 
-A machine on the tailnet needs no rule: see [Tailscale](#tailscale).
+A machine on the tailnet needs no rule. See [Tailscale](#tailscale).
 
 ### Close a port
 
@@ -1167,7 +1167,7 @@ which an ssh session can read only while james is logged in at rama's desktop.
 After a restart with nobody logged in, a push over ssh fails with
 `could not read Username`.
 
-So rama has a deploy key: an ssh key that GitHub accepts for this repo alone,
+So rama has a deploy key, an ssh key that GitHub accepts for this repo alone,
 with write access. Only a push from the chezmoi source uses it. It is there so
 a certification can be recorded as a tag from an ssh session
 ([issue 16](https://github.com/jcouball/ubuntu-dev-config/issues/16)).
@@ -1184,16 +1184,17 @@ The key has no passphrase because the push runs with nobody there to type one.
 **None of this is managed by chezmoi.** The key is a secret made by hand on the
 machine, and the two settings are in the chezmoi source's own git config, which
 a new `chezmoi init` does not have. After a rebuild, set it up again with a new
-key and delete the old one from GitHub. The key is not in 1Password: it is
-useful on rama alone, and making a new one takes less time than restoring it.
+key and delete the old one from GitHub. The key is not in 1Password, because
+it is useful on rama alone, and making a new one takes less time than
+restoring it.
 
 **What the key can do.** Read this repo, and push to it. What it is for is
 the two things `record.sh` pushes: a new `certified/` tag, and `stable` moved
 forward. It can also create, move and delete any other tag, and any branch
 other than `main` and `stable`. It cannot change `main`, which takes changes
 only through a pull request. It cannot move or delete a `certified/` tag, or
-delete `stable` or move it backwards: rulesets stop both, for everyone. It
-opens nothing in any other repo.
+delete `stable` or move it backwards, because rulesets stop both, for
+everyone. It opens nothing in any other repo.
 
 So a stolen key could move `stable` forward to a commit of its own making, and
 a rebuild would then clone that commit.
@@ -1281,8 +1282,8 @@ the trees and the chezmoi source, and before `verify.sh` on rama, it tries the
 push it is about to make, as a dry run: the new tag, and `stable` with it when
 `stable` is to move.
 
-`~/.ssh/config` is managed by chezmoi and is not involved: the key is named in
-`core.sshCommand`, not in a `Host` block.
+`~/.ssh/config` is managed by chezmoi and is not involved, because the key is
+named in `core.sshCommand`, not in a `Host` block.
 
 ### Replace the deploy key
 
@@ -1374,7 +1375,7 @@ topgrade runs. To keep one, add it to the mise config.
 
 **`unattended-upgrades` covers security fixes between topgrade runs.** Ubuntu
 enables it by default. It applies security updates from Ubuntu's own archive
-only: not regular updates, and not vendor repositories. Those wait for
+only, not regular updates and not vendor repositories. Those wait for
 topgrade.
 
 **Snaps are not topgrade's job.** snapd refreshes them itself, several times a
@@ -1386,7 +1387,7 @@ to 27.04 with `sudo do-release-upgrade`, run by hand.
 
 **A new release means a new base image.** The certification VM runs the
 release rama runs. After the upgrade, run
-`./certification/prepare-base-vm.sh --replace`: until then `record.sh` stops,
+`./certification/prepare-base-vm.sh --replace`. Until then `record.sh` stops,
 because the clean machine and rama are on different releases. See
 [The base image](#the-base-image).
 
@@ -1458,7 +1459,7 @@ install or upgrade and the script's version after the script runs. Both work.
 ## Static check
 
 Every pull request to `main` has to pass a check that GitHub Actions runs on
-an Ubuntu runner: the `main` ruleset requires the job named "Static check". It
+an Ubuntu runner. The `main` ruleset requires the job named "Static check". It
 reads the repository and applies nothing, and it knows nothing about what any
 script does.
 
@@ -1483,7 +1484,7 @@ Run it on rama before pushing, from the checkout being changed:
 It needs git, chezmoi, shellcheck and zsh on the `PATH` and stops if one is
 missing, so that a local run and the pull request's run check the same things.
 rama has shellcheck and zsh from `apt-packages.txt`. Rendering reads the machine it
-runs on: a template may call a program, as `.chezmoi.toml.tmpl` calls
+runs on, because a template may call a program, as `.chezmoi.toml.tmpl` calls
 `hostname`.
 
 The two runs can still differ in one way. rama's shellcheck is the one Ubuntu
@@ -1494,7 +1495,7 @@ An exception to a shellcheck finding is a `# shellcheck` comment beside the
 line, with its reason, as `certification/record.sh` has.
 
 **It does not replace the certification.** A passing check says the files are
-well formed. It does not say a rebuild works: it applies nothing.
+well formed. It does not say a rebuild works, because it applies nothing.
 [Re-certify the rebuild](#re-certify-the-rebuild) says what needs a run before it
 reaches `stable`, and a change that passes here needs it exactly as before.
 
@@ -1502,7 +1503,7 @@ reaches `stable`, and a change that passes here needs it exactly as before.
 
 - **Anything that is only wrong when it runs.**
 - **Anything but a syntax error in a zsh file or a startup file.** Those get
-  `zsh -n` or `bash -n` and no lint: shellcheck does not read zsh, and a
+  `zsh -n` or `bash -n` and no lint, because shellcheck does not read zsh, and a
   startup file has no first line to say which shell to lint it for.
 
 **The pieces.** `.github/static-check.sh` is the check.
@@ -1523,7 +1524,7 @@ result is checked there.
 
 Certification has four scripts:
 
-- `certification/prepare-base-vm.sh` makes the base image: a fresh install of
+- `certification/prepare-base-vm.sh` makes the base image, a fresh install of
   the Ubuntu release rama runs, in a virtual machine.
 - `certification/certify.sh` clones the base image, runs
   [Rebuild from nothing](#rebuild-from-nothing) in the clone, then runs
@@ -1556,17 +1557,17 @@ A pass in the VM leaves four things untested:
 
 ## Secrets
 
-This repo is **public**. A value committed and deleted in the next commit is
+This repo is public. A value committed and deleted in the next commit is
 still in the history, in every clone, and in GitHub's API. Rotation is the only
 remedy.
 
-No secret is kept in it: no template reads 1Password and no file is encrypted.
+No secret is kept in it. No template reads 1Password and no file is encrypted.
 The keys this README describes are made or copied by hand.
 
 | Secret | Where it is kept |
 | --- | --- |
-| The private half of rama's login key, `id_ed25519_rama` | 1Password, and the primary development machine: see [Remote access over SSH](#remote-access-over-ssh) |
-| The deploy key | rama alone, and not 1Password: see [Deploy key](#deploy-key) |
+| The private half of rama's login key, `id_ed25519_rama` | 1Password, and the primary development machine. See [Remote access over SSH](#remote-access-over-ssh) |
+| The deploy key | rama alone, and not 1Password. See [Deploy key](#deploy-key) |
 
 [private_dot_ssh/private_authorized_keys.tmpl](private_dot_ssh/private_authorized_keys.tmpl)
 holds public keys, which are safe to publish.
@@ -1584,8 +1585,8 @@ Each of these is left out on purpose. The linked section has the detail.
 
 - **Secrets and keys.** No secret is in this repo, and no template reads
   1Password. The private half of rama's login key is kept in 1Password and on
-  the primary development machine, and the deploy key is made by hand on rama:
-  see [Secrets](#secrets).
+  the primary development machine, and the deploy key is made by hand on rama.
+  See [Secrets](#secrets).
 - **VS Code settings.** Settings Sync carries them, and is turned on by hand
   after a rebuild. The repo declares only which extensions are installed, in
   [vscode-extensions.txt](vscode-extensions.txt).
@@ -1593,19 +1594,19 @@ Each of these is left out on purpose. The linked section has the detail.
   settings. Warp does not sync or restore its terminal font, so setting it is
   one of the steps by hand in [Rebuild from nothing](#rebuild-from-nothing).
 - **Desktop settings, apart from three.** The repo sets the dock, the font of
-  the Ptyxis terminal, and natural scrolling for the mouse wheel:
+  the Ptyxis terminal, and natural scrolling for the mouse wheel.
   [Scripts](#scripts) lists the three scripts. Every other GNOME setting is as
   Ubuntu ships it, or set by hand.
 - **The tailnet's access rules.** They are set in Tailscale's admin console
-  and allow every machine on the tailnet to reach every other:
-  see [Tailscale](#tailscale).
+  and allow every machine on the tailnet to reach every other.
+  See [Tailscale](#tailscale).
 - **Signing in to Tailscale.** It needs a person and a browser. The repo
-  installs the package and checks that the daemon is running:
+  installs the package and checks that the daemon is running.
   [Tailscale](#tailscale) has the step by hand.
 - **Per-project dependencies.** A project's Gemfile, `package.json`, and its
   own `mise.toml` or `.tool-versions` belong to that project's repo.
 - **Uninstalling.** chezmoi installs what a list gains and removes nothing
-  when a list loses a line: see
+  when a list loses a line. See
   [Uninstall a package or tool](#uninstall-a-package-or-tool).
 
 ## Differences from mac-dev-config
@@ -1633,8 +1634,8 @@ Not carried over, because they are macOS-only:
 - The `sophon` and Proxmox entries in the ssh config. Their keys live on the
   Mac.
 
-No PostgreSQL server: the Mac has `postgresql@17`, and rama has only `libpq-dev`,
-the headers the `pg` gem builds against.
+rama has no PostgreSQL server. The Mac has `postgresql@17`, and rama has only
+`libpq-dev`, the headers the `pg` gem builds against.
 
 ## Not done yet
 
