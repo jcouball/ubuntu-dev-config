@@ -14,7 +14,7 @@ shows that the change works. "Static check" in the README says what it covers.
 
 Certification comes after the merge. `main` is certified when there is
 something on it that a rebuild should get, and one run can cover several
-merged changes. "Certify the rebuild" in the README says what needs a run
+merged changes. "Re-certify the rebuild" in the README says what needs a run
 before it reaches `stable`, the branch a rebuild clones, and what does not.
 
 A branch run before the merge (`./certification/certify.sh --branch <branch>`,
