@@ -226,6 +226,15 @@ installs beside the others and changes no default. See the note on
 
 Add its id to `vscode-extensions.txt`, then `chezmoi apply`.
 
+Settings Sync is on as well and carries extensions, so one installed on another
+machine appears here before the file lists it. Add the line anyway:
+`verify.sh` warns about an installed extension the file does not list.
+
+To remove an extension, delete its line and run
+`code --uninstall-extension <publisher.name>`. If the line stays, script 05
+installs the extension again the next time the file changes, and Settings Sync
+carries it back to the other machines.
+
 ### Change the dock
 
 Pin, unpin, or reorder in the dock itself, and change its settings in
@@ -1612,7 +1621,10 @@ Each of these is left out on purpose. The linked section has the detail.
   See [Secrets](#secrets).
 - **VS Code settings.** Settings Sync carries them, and is turned on by hand
   after a rebuild. The repo declares only which extensions are installed, in
-  [vscode-extensions.txt](vscode-extensions.txt).
+  [vscode-extensions.txt](vscode-extensions.txt). Settings Sync carries the
+  extensions as well, and
+  [Install a VS Code extension](#install-a-vs-code-extension) says what follows
+  from running both.
 - **Warp's settings.** The repo installs Warp and manages none of its
   settings. Warp does not sync or restore its terminal font, so setting it is
   one of the steps by hand in [Rebuild from nothing](#rebuild-from-nothing).
