@@ -18,6 +18,12 @@
 #                                               # left; reports the checks, never certifies
 #   ./certification/certify.sh --inspect        # start the VM the last run left and
 #                                               # open a shell in it
+#   ./certification/certify.sh --no-replace     # stop if the VM the last run left is
+#                                               # still there; do not delete it
+#
+# A named branch is strict, main included: the run stops unless this checkout
+# is at the commit the branch has on GitHub. With no option the run builds main
+# and only warns.
 #
 # The VM clones the repo from GitHub, so a branch has to be pushed. verify.sh
 # comes from this checkout, so for a branch run the checkout has to be at the
@@ -85,6 +91,7 @@ RUN_SERIAL="$CERT_DIR/run-serial.log"
 
 VERIFY_ONLY=0
 INSPECT=0
+NO_REPLACE=0
 BRANCH=""
 BRANCH_GIVEN=0
 
@@ -92,6 +99,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --verify-only) VERIFY_ONLY=1 ;;
     --inspect) INSPECT=1 ;;
+    --no-replace) NO_REPLACE=1 ;;
     --branch)
       [ $# -ge 2 ] || { echo "--branch needs a branch name" >&2; exit 64; }
       BRANCH="$2"
@@ -120,6 +128,11 @@ if [ "$BRANCH_GIVEN" -eq 1 ] && { [ "$VERIFY_ONLY" -eq 1 ] || [ "$INSPECT" -eq 1
   exit 64
 fi
 
+if [ "$NO_REPLACE" -eq 1 ] && { [ "$VERIFY_ONLY" -eq 1 ] || [ "$INSPECT" -eq 1 ]; }; then
+  echo "--no-replace is about the VM a full run deletes. It means nothing with --verify-only or --inspect." >&2
+  exit 64
+fi
+
 # The branch name is pasted into a command that runs in the VM, so only
 # the characters a branch name can have are let in. The class is written out
 # and the locale pinned so the test means the same under any bash and any
@@ -137,6 +150,9 @@ if [ "$BRANCH_GIVEN" -eq 1 ] && ! valid_branch_name "$BRANCH"; then
 fi
 
 # --branch main is a run of main: same clone command, same log file name.
+# What it changes is the checkout check below, which a named branch makes
+# strict. STRICT remembers that the branch was named.
+STRICT="$BRANCH_GIVEN"
 [ "$BRANCH" = "main" ] && BRANCH=""
 TARGET_BRANCH="${BRANCH:-main}"
 # A slash is the only character the pattern allows that a file name cannot hold.
@@ -152,6 +168,23 @@ vm_preflight
   || die "The certification key is missing: $CERT_KEY
      prepare-base-vm.sh makes it with the base image, which holds its public half."
 
+# --no-replace: a full run deletes the VM the last run left. Asked for, the
+# run stops while that VM's disk is there. The VM is shut down after every
+# run, so its disk is the only sign that it exists. Asked twice: before the
+# lock is opened, so that a refused run has touched nothing at all, and again
+# under it, where no other run can be putting a disk there.
+#
+# The advice is to run again without the option, and not a command that
+# deletes the files: the run deletes them under the lock, and a deletion by
+# hand could take the disk from under a VM that --inspect has running.
+refuse_to_replace() {
+  [ "$NO_REPLACE" -eq 1 ] && [ -e "$RUN_DISK" ] || return 0
+  die "The VM the last run left is still there, and --no-replace was given. Nothing was changed.
+     Its disk: $RUN_DISK
+     When that VM is no longer wanted, run again without --no-replace. That run deletes it."
+}
+refuse_to_replace
+
 # One run at a time, and never while prepare-base-vm.sh is making a base
 # image. --verify-only and --inspect take the lock too: checking or starting
 # the VM while a full run is replacing it would check, or break, a machine
@@ -163,6 +196,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 EXPECTED_COMMIT=""
 
 if [ "$VERIFY_ONLY" -eq 0 ] && [ "$INSPECT" -eq 0 ]; then
+  # --no-replace, asked again now that the lock is held.
+  refuse_to_replace
+
   # What the VM is about to build, asked of GitHub before anything starts.
   #
   # The ref is spelled out in full, because a bare name given to ls-remote also
@@ -182,20 +218,31 @@ if [ "$VERIFY_ONLY" -eq 0 ] && [ "$INSPECT" -eq 0 ]; then
 
   # The VM clones $REPO from GitHub, and verify.sh is copied in from
   # this checkout. If the two are at different revisions, one revision's files
-  # are tested against another revision's checks. A branch run stops on that.
-  # A run of main only warns, because the run of main that certifies a change
+  # are tested against another revision's checks. A run of a named branch
+  # stops on that, main included. A run with no option builds main and only
+  # warns, because the run of main that certifies a change
   # to these scripts is made from that change's branch, before it merges.
   LOCAL_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD)"
   VERIFY_CHANGES="$(git -C "$REPO_ROOT" status --porcelain -- certification/verify.sh)"
-  if [ -n "$BRANCH" ]; then
+  if [ "$STRICT" -eq 1 ]; then
+    # What to do about it. main takes changes only through a pull request, so
+    # for main the advice is never to push: a change is certified from its own
+    # branch.
+    if [ -n "$BRANCH" ]; then
+      HEAD_ADVICE="Check out '$BRANCH' and push or pull until they match."
+      CHANGES_ADVICE="Commit and push it, or discard the changes."
+    else
+      HEAD_ADVICE="Check out main and pull, or certify the change from its own branch: --branch <branch>"
+      CHANGES_ADVICE="Discard the changes, or commit them to a branch, push it, and certify that: --branch <branch>"
+    fi
     [ "$LOCAL_HEAD" = "$EXPECTED_COMMIT" ] \
-      || die "This checkout is at $LOCAL_HEAD, but '$BRANCH' on GitHub is at $EXPECTED_COMMIT.
+      || die "This checkout is at $LOCAL_HEAD, but '$TARGET_BRANCH' on GitHub is at $EXPECTED_COMMIT.
      verify.sh comes from this checkout, so the two have to be the same commit.
-     Check out '$BRANCH' and push or pull until they match."
+     $HEAD_ADVICE"
     [ -z "$VERIFY_CHANGES" ] \
       || die "certification/verify.sh has uncommitted changes.
-     The VM would build '$BRANCH' as pushed and be checked by a verify.sh
-     that is in no commit. Commit and push it, or discard the changes."
+     The VM would build '$TARGET_BRANCH' as pushed and be checked by a verify.sh
+     that is in no commit. $CHANGES_ADVICE"
   else
     [ "$LOCAL_HEAD" = "$EXPECTED_COMMIT" ] \
       || warn "This checkout is at $LOCAL_HEAD, but main on GitHub is at $EXPECTED_COMMIT.
@@ -431,6 +478,11 @@ fi
 if [ -n "$COMMIT_PROBLEM" ]; then
   VERIFY_STATUS=1
 fi
+
+# One status for every way of not passing. What is in VERIFY_STATUS until here
+# is whatever the command that ran verify.sh exited with, and ssh exits 255
+# when the connection drops, after the completion record as well as before it.
+[ "$VERIFY_STATUS" -eq 0 ] || VERIFY_STATUS=1
 
 log "Shutting the VM down. Its disk is left until the next full run."
 vm_stop_run

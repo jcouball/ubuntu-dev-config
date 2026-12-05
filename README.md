@@ -361,7 +361,13 @@ clone, and `--no-verify` skips it. The rulesets are the control.
 ./certification/certify.sh --branch <name>  # try a branch before it merges
 ./certification/certify.sh --verify-only    # re-run the checks in the VM the last run left
 ./certification/certify.sh --inspect        # start that VM and open a shell in it
+./certification/certify.sh --no-replace     # stop if that VM is still there
 ```
+
+The three config repos' certification scripts take the same options, print the
+same check lines and verdicts, and make the same tag.
+[The certification script interface](https://github.com/jcouball/dev-config/blob/main/certification-interface.md)
+says what they share, and where this repo differs: `--inspect` is its own.
 
 It needs git, QEMU, the `kvm` group and the base image on rama, and changes
 nothing there apart from the VM's files and the logs. It can be run over ssh.
@@ -418,6 +424,12 @@ hold:
 - the local checkout is at the commit the branch has on GitHub, and
 - `certification/verify.sh` has no uncommitted changes.
 
+`--branch main` is held to the same three. A run with no option also builds
+`main`, and only warns when the checkout is at another commit or `verify.sh`
+has uncommitted changes. When `--branch main` stops, nothing is pushed to
+`main` to make it pass: check out `main` and pull, or certify the change from
+its own branch.
+
 The transcripts go to `certification/logs/`, which git ignores:
 `bootstrap-<stamp>[-<branch>].log`, `verify-<stamp>[-<branch>].log`, and the
 copy of `verify.sh` that produced the second. The bootstrap log ends with the
@@ -443,6 +455,12 @@ the verdict, so the guest's 4 GB of memory goes back to rama. Its disk stays
 until the next full run, which deletes it and clones the base image again. To
 look at a machine that failed, `--inspect` starts it, opens a shell in it as
 `certuser`, and shuts it down when the shell ends.
+
+To keep that VM from being deleted, add `--no-replace` to a full run. The run
+then stops while the VM's disk is there, and changes nothing. When the VM is
+no longer wanted, run again without `--no-replace`. Do not delete the disk by
+hand: the run deletes it under the lock, and a VM that `--inspect` has running
+is using it.
 
 `--verify-only` never certifies. It starts the VM the last run left, re-runs
 the checks in it, and says whether they passed. It did not rebuild the VM and
