@@ -377,7 +377,13 @@ check_source ""
 log "Checking that $TAG can be pushed"
 PUSH_CHECK="$(GIT_TERMINAL_PROMPT=0 git -C "$REPO_ROOT" push --dry-run --atomic origin "${PUSH_CHECK_REFS[@]}" 2>&1)" \
   || die "This session cannot push the tag$([ "$MOVE_STABLE" -eq 0 ] || echo " and stable") to origin:
-$PUSH_CHECK"
+$PUSH_CHECK
+   The push is meant to use rama's deploy key, ~/.ssh/id_ed25519_ubuntu_dev_config_deploy.
+   Two settings in this checkout's git config make it so, and a checkout that
+   lacks them pushes another way:
+     git config --local --get remote.origin.pushurl    # git@github.com:<owner>/<repo>.git
+     git config --local --get core.sshCommand          # names the key file
+   \"Deploy key\" in the README says how to set both up, and how to replace the key."
 
 # --- 6. verify.sh on rama ----------------------------------------------------------
 
