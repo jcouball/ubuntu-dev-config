@@ -22,7 +22,8 @@ The three are worked on together in
 [dev-config](https://github.com/jcouball/dev-config), the workspace they are
 cloned into. Issues that span more than one of them are filed there.
 
-**Status: tested in a virtual machine, not yet on the machine.** The rebuild
+**Status: applied to rama and verified there, rebuilt from nothing only in a
+virtual machine.** The rebuild
 procedure below runs to completion in a fresh install of Ubuntu 26.10 Desktop
 in a VM on rama. [Re-certify the rebuild](#re-certify-the-rebuild) repeats that
 test. See [Not done yet](#not-done-yet) for what it leaves untested.
@@ -1666,12 +1667,6 @@ rama has no PostgreSQL server. The Mac has `postgresql@17`, and rama has only
   and `verify.sh` checks the outcome on rama as it stands. rama itself has not
   been rebuilt from nothing by these scripts, and the VM has QEMU's devices,
   not rama's.
-- **A real topgrade run.** `topgrade --dry-run` printed the commands listed
-  under [Updates](#updates). It has not been run for real.
 - **GitHub rate limits.** mise asks the GitHub API for release information.
   The certification runs did not hit the unauthenticated limit. If a rebuild
   does, set `GITHUB_TOKEN` and run `chezmoi apply` again.
-- **More GUI applications.** VS Code, 1Password, Chrome, Slack, Warp, and
-  Typora are installed. Zoom, Discord, Synology Drive, and GitButler publish a
-  deb with no apt repository; each needs a source chosen (snap, or a pinned
-  download) and recorded here.
