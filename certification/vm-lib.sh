@@ -25,7 +25,7 @@ CERT_NET="192.168.76.0/24"
 CERT_NET_HOST="192.168.76.2"
 
 VM_MEMORY_MB="${CERT_VM_MEMORY_MB:-4096}"
-VM_CPUS="${CERT_VM_CPUS:-4}"
+VM_CPUS="${CERT_VM_CPUS:-8}"
 VM_DISK_SIZE="${CERT_VM_DISK_SIZE:-40G}"
 
 OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd
@@ -100,7 +100,8 @@ vm_preflight() {
 # Set QEMU_ARGS to the arguments every start of the VM has: the machine, the
 # firmware, one disk and the network. $1 is the disk image and $2 its copy of
 # the firmware's variable store, which holds the boot entry the installer
-# wrote.
+# wrote. $3, if given, is more options for the disk, each starting with a
+# comma.
 vm_common_args() {
   # The commas are QEMU's: each is inside one argument.
   # shellcheck disable=SC2054
@@ -111,7 +112,7 @@ vm_common_args() {
     -smp "$VM_CPUS"
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
     -drive "if=pflash,format=raw,file=$2"
-    -drive "if=virtio,format=qcow2,discard=unmap,file=$1"
+    -drive "if=virtio,format=qcow2,discard=unmap,file=$1${3:-}"
     -netdev "user,id=net0,net=$CERT_NET,hostfwd=tcp:127.0.0.1:$CERT_SSH_PORT-:22"
     -device virtio-net-pci,netdev=net0
     -device virtio-rng-pci

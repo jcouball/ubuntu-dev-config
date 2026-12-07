@@ -258,7 +258,11 @@ fi
 start_vm() {
   [ -f "$RUN_DISK" ] && [ -f "$RUN_VARS" ] \
     || die "There is no VM from an earlier run in $CERT_DIR. Make one with a full run."
-  vm_common_args "$RUN_DISK" "$RUN_VARS"
+  # cache=unsafe: QEMU does not pass the guest's flushes on to rama's disk, so
+  # installing packages does not wait for them. What a run writes can be lost
+  # if rama stops while it is running, and that costs nothing: the next full
+  # run starts from the base image again.
+  vm_common_args "$RUN_DISK" "$RUN_VARS" ,cache=unsafe
   # -daemonize: QEMU goes on running when this script ends, which --inspect
   # needs while its shell is open and which leaves a machine to shut down
   # properly if this script is interrupted. 9>&-: QEMU must not inherit the
