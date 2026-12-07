@@ -388,7 +388,7 @@ sudo -v && chezmoi update
 
 That assumes the source follows `main`. On a rama that has just been rebuilt it
 follows `stable`. See [Main and stable](#main-and-stable). A run takes about
-ten minutes on rama.
+six minutes on rama.
 
 **What needs a run before it reaches `stable`:** anything a rebuild runs or
 reads. That is a script under `.chezmoiscripts`, one of the package lists,
