@@ -82,6 +82,12 @@ ovmf
 xorriso
 udev
 
+# nvme, which asks the disk what kind of secure erase it supports and runs
+# one. rama's disk is not encrypted, so it has to be erased before it leaves
+# the house: `sudo nvme id-ctrl -H /dev/nvme0` shows what the disk can do, and
+# `sudo nvme sanitize` does it.
+nvme-cli
+
 # Command-line tools
 btop
 cloc
