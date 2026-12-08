@@ -6,16 +6,22 @@
 # script and run_onchange_ re-runs it. Extensions already installed are left
 # alone; topgrade's `vscode` step upgrades them.
 #
-# A failed install is tried again. Each extension is its own request to the
-# marketplace, and one 503 among 49 would otherwise fail the script, stop the
-# apply, and leave every later script unrun.
+# The missing extensions are installed by one `code` command that names them
+# all. A command for each took 98 seconds for 49 extensions, and one command
+# takes about 15. Several `code` commands at once is not an option: eight at
+# a time left 14 of the 49 installed.
+#
+# What is still missing after a command is tried again. Each extension is its
+# own request to the marketplace, and one 503 among 49 would otherwise fail
+# the script, stop the apply, and leave every later script unrun.
 
 set -euo pipefail
 
-# How many times to try one extension, and how long to wait after each failed
-# attempt but the last, in seconds. Any failure is retried: `code` exits the
-# same way for a marketplace error as for a name that does not exist, so an
-# extension that does not exist costs the pauses once and then fails.
+# How many times to run the command, and how long to wait after each attempt
+# that left something missing but the last, in seconds. Anything missing is
+# retried: `code` exits the same way for a marketplace error as for a name
+# that does not exist, so an extension that does not exist costs the pauses
+# once and then fails.
 ATTEMPTS=3
 PAUSES=(5 15)
 
@@ -34,46 +40,48 @@ done <<'EOF'
 {{ include "vscode-extensions.txt" -}}
 EOF
 
-# VS Code reports extension ids in lower case.
-installed="$(code --list-extensions 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+# Set `missing` to the wanted extensions that `code` does not list.
+find_missing() {
+  local installed extension id
+  # VS Code reports extension ids in lower case.
+  installed="$(code --list-extensions 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  missing=()
+  for extension in "${wanted[@]}"; do
+    id="$(printf '%s' "$extension" | tr '[:upper:]' '[:lower:]')"
+    # A here-string, not a pipe: under pipefail, a grep -q that exits on its
+    # match while the other side is still writing makes the pipeline fail.
+    grep -qxF "$id" <<<"$installed" || missing+=("$extension")
+  done
+}
 
-failed=()
-for extension in "${wanted[@]}"; do
-  id="$(printf '%s' "$extension" | tr '[:upper:]' '[:lower:]')"
-  # A here-string, not a pipe: under pipefail, a grep -q that exits on its
-  # match while the other side is still writing makes the pipeline fail.
-  if grep -qxF "$id" <<<"$installed"; then
-    continue
+attempt=1
+while :; do
+  find_missing
+  [ "${#missing[@]}" -gt 0 ] || break
+  if [ "$attempt" -gt "$ATTEMPTS" ]; then
+    echo "❌ These VS Code extensions did not install:" >&2
+    printf '     %s\n' "${missing[@]}" >&2
+    exit 1
   fi
-  echo ">> Installing VS Code extension: $extension"
-  attempt=1
-  done_ok=false
-  while :; do
-    if code --install-extension "$extension" >/dev/null; then
-      done_ok=true
-      break
-    fi
-    [ "$attempt" -lt "$ATTEMPTS" ] || break
-    # The pause after this attempt. With more attempts than pauses, the last
-    # pause is used again.
-    index=$((attempt - 1))
+  if [ "$attempt" -gt 1 ]; then
+    # The pause after the attempt before this one. With more attempts than
+    # pauses, the last pause is used again.
+    index=$((attempt - 2))
     [ "$index" -lt "${#PAUSES[@]}" ] || index=$((${#PAUSES[@]} - 1))
     pause="${PAUSES[$index]}"
-    attempt=$((attempt + 1))
-    echo ">> Installing VS Code extension: $extension failed; trying again in ${pause}s (attempt $attempt of $ATTEMPTS)"
+    echo ">> ${#missing[@]} VS Code extension(s) did not install; trying again in ${pause}s (attempt $attempt of $ATTEMPTS)"
     sleep "$pause"
-  done
-  if [ "$done_ok" = false ]; then
-    failed+=("$extension")
-  elif [ "$attempt" -gt 1 ]; then
-    echo ">> Installed $extension on attempt $attempt."
   fi
+  arguments=()
+  for extension in "${missing[@]}"; do
+    echo ">> Installing VS Code extension: $extension"
+    arguments+=(--install-extension "$extension")
+  done
+  # The exit status decides nothing. A `code` that exits 1 has still installed
+  # some of what it was given, 31 of 49 the one time it was seen, so what
+  # counts is what it lists afterwards.
+  code "${arguments[@]}" >/dev/null || true
+  attempt=$((attempt + 1))
 done
-
-if [ "${#failed[@]}" -gt 0 ]; then
-  echo "❌ These VS Code extensions did not install:" >&2
-  printf '     %s\n' "${failed[@]}" >&2
-  exit 1
-fi
 
 echo ">> All ${#wanted[@]} VS Code extensions installed."
