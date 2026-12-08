@@ -451,7 +451,7 @@ any kind stops while it is held. `prepare-base-vm.sh` holds the same lock, so
 a base image is never made or replaced under a run.
 
 **The VM is left, shut down.** A run ends by shutting its VM down, whatever
-the verdict, so the guest's 4 GB of memory goes back to rama. Its disk stays
+the verdict, so the guest's memory goes back to rama. Its disk stays
 until the next full run, which deletes it and clones the base image again. To
 look at a machine that failed, `--inspect` starts it, opens a shell in it as
 `certuser`, and shuts it down when the shell ends.
@@ -581,8 +581,7 @@ when rama moves to a new release:
 It needs no sudo. It needs the QEMU packages and membership of the `kvm`
 group, which the rebuild provides, and a login made since that membership was
 added. It takes about 16 minutes on rama, after a download of about 6 GB the
-first time, and rama's desktop is slow while the install runs, because the
-guest has 4 GB of rama's 10.
+first time.
 
 The script:
 
