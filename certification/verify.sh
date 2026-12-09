@@ -264,6 +264,36 @@ else
   bad "$kvm_user is not in the kvm group" "script 01 adds it: sudo usermod -aG kvm $kvm_user"
 fi
 
+# Script 01 turns thermald off where the firmware does not call the machine a
+# laptop (pm_profile 2), because there it exits at once and systemd lists the
+# unit as failed at every boot. The script does nothing without systemd or
+# where the firmware gives no profile, so neither is checked here.
+#
+# `is-enabled` prints the state and exits non-zero for anything but enabled,
+# so its status is not used. A unit that does not exist prints "not-found".
+# Printing nothing means systemd could not be asked: the state is not known,
+# and that is a FAIL, not a quiet pass.
+if [ "$HAS_SYSTEMD" -eq 0 ]; then
+  excluded "thermald not verified" "systemd is not running here"
+elif [ ! -r /sys/firmware/acpi/pm_profile ]; then
+  excluded "thermald not verified" "the firmware does not say what kind of machine this is, and script 01 leaves thermald alone then"
+elif [ "$(cat /sys/firmware/acpi/pm_profile)" = "2" ]; then
+  ok "thermald is left as it is: the firmware calls this machine a laptop"
+else
+  thermald_state="$(systemctl is-enabled thermald.service 2>/dev/null || true)"
+  case "$thermald_state" in
+    '')
+      bad "could not read whether thermald is enabled" "'systemctl is-enabled thermald.service' printed nothing: run it to see why"
+      ;;
+    enabled|enabled-runtime)
+      bad "thermald is $thermald_state on a machine that is not a laptop" "script 01 turns it off: sudo systemctl disable --now thermald.service"
+      ;;
+    *)
+      ok "thermald is not enabled ($thermald_state)"
+      ;;
+  esac
+fi
+
 # The vendor repositories and their packages are named only in script 03, so
 # they are read out of it. If the script's shape changes and nothing can be
 # read, that is a FAIL here, not a quiet pass over an empty list.

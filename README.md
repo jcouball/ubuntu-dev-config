@@ -768,7 +768,7 @@ Script 13 is `run_`, and runs on every apply.
 | Script | What it does | Re-runs when |
 | --- | --- | --- |
 | `before_00_set_host_name` | Stops on a machine that is not amd64; `hostnamectl set-hostname`, and fixes `/etc/hosts` | the host name answer changes |
-| `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running; adds the user to the `kvm` group | `apt-packages.txt` changes |
+| `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running; adds the user to the `kvm` group; turns `thermald` off on a machine that is not a laptop | `apt-packages.txt` changes |
 | `before_02_set_login_shell` | Makes zsh the login shell | the script changes |
 | `before_03_vendor_apt_repositories` | Registers twelve vendor apt repositories and installs their packages; pins `rex` to Rex's repository; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
 | `after_04_mise_install` | `mise install`, then verifies nothing declared is missing | the mise config changes |
