@@ -1,7 +1,8 @@
 #!/bin/bash
 #
-# Install the system packages listed in apt-packages.txt, and add the user to
-# the kvm group, which QEMU from that list needs.
+# Install the system packages listed in apt-packages.txt, add the user to
+# the kvm group, which QEMU from that list needs, and turn thermald off on a
+# machine that is not a laptop.
 #
 # The list is embedded below, so editing apt-packages.txt changes this script
 # and run_onchange_ re-runs it.
@@ -70,6 +71,41 @@ if ! getent group kvm >/dev/null; then
 elif ! grep -qx kvm <<<"$user_groups"; then
   echo ">> Adding $(id -un) to the kvm group..."
   sudo usermod -aG kvm "$(id -un)"
+fi
+
+# thermald runs only on a laptop. It reads the firmware's own description of
+# the machine (/sys/firmware/acpi/pm_profile, where 2 is a laptop), and on
+# anything else it prints "Non mobile platform, exiting.." and exits 1. Its
+# unit restarts it on failure, so systemd tries five times at every boot and
+# then lists the unit as failed. Ubuntu installs the package with the kernel,
+# whatever the machine is. Nothing is lost by turning it off here: the kernel
+# limits the temperature of a desktop without it. Where the profile is 2 the
+# unit is left alone, and so it is where the firmware gives no profile, which
+# thermald itself takes as leave to run. reset-failed clears the mark the last
+# boot left.
+#
+# `is-enabled` prints the unit's state and exits non-zero for every state but
+# enabled, so its status says nothing and its output is what is read. A unit
+# that does not exist prints "not-found". Printing nothing means systemd could
+# not be asked, and then the unit's state is not known: that stops the script,
+# because verify.sh fails on the same thing.
+if [ -d /run/systemd/system ] && [ -r /sys/firmware/acpi/pm_profile ]; then
+  pm_profile="$(cat /sys/firmware/acpi/pm_profile)"
+  if [ "$pm_profile" != "2" ]; then
+    thermald_state="$(systemctl is-enabled thermald.service 2>/dev/null || true)"
+    case "$thermald_state" in
+      '')
+        echo "❌ Could not read whether thermald is enabled." >&2
+        echo "   'systemctl is-enabled thermald.service' printed nothing: run it to see why." >&2
+        exit 1
+        ;;
+      enabled|enabled-runtime)
+        echo ">> Disabling thermald, which does not run on this kind of machine..."
+        sudo systemctl disable --now thermald.service
+        sudo systemctl reset-failed thermald.service 2>/dev/null || true
+        ;;
+    esac
+  fi
 fi
 
 echo ">> apt packages installed."
