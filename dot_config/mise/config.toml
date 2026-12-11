@@ -2,7 +2,7 @@
 # that neither the Ubuntu archive nor a vendor apt repository provides.
 #
 # Before adding a tool here, check `apt-cache policy name`. If Ubuntu carries
-# it, it belongs in apt-packages.txt.
+# a usable version, it belongs in apt-packages.txt.
 #
 # Script 04 runs `mise install` whenever this file changes.
 
@@ -24,6 +24,10 @@ goreleaser = "latest"
 lychee = "latest"
 minio = "latest"
 prettier = "latest"
+# Ubuntu carries shellcheck, one release or more behind. The pull request
+# check runs the newest release, and a new release can add findings, so this
+# machine runs the newest as well.
+shellcheck = "latest"
 task = "latest"
 topgrade = "latest"
 uv = "latest"

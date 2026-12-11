@@ -665,7 +665,7 @@ Two consequences of the principle:
 | Compilers, libraries, services, zsh, sshd, and every tool Ubuntu carries | apt, Ubuntu archive | [apt-packages.txt](apt-packages.txt) |
 | VS Code, `gh`, the 1Password app and CLI, Claude Code, mise, Chrome, Slack, Warp, Typora, Docker Engine, Tailscale, Rex | apt, vendor repositories | script `before_03_vendor_apt_repositories` |
 | Ruby, Node, Python, Go, Rust | mise | [dot_config/mise/config.toml](dot_config/mise/config.toml) |
-| Command-line tools with no apt package, including chezmoi and topgrade | mise | the same file |
+| Command-line tools with no apt package, including chezmoi and topgrade, and shellcheck, whose apt package is behind the newest release | mise | the same file |
 | VS Code extensions | `code --install-extension` | [vscode-extensions.txt](vscode-extensions.txt) |
 | GUI applications with no apt source | snap | [snap-packages.txt](snap-packages.txt) |
 | The powerlevel10k zsh theme, and the `jcouball/scripts` utilities | git checkouts kept by chezmoi | [.chezmoiexternal.toml](.chezmoiexternal.toml) |
@@ -1520,14 +1520,16 @@ Run it on rama before pushing, from the checkout being changed:
 
 It needs git, chezmoi, shellcheck, zsh, lychee and markdownlint on the `PATH`
 and stops if one is missing, so that a local run and the pull request's run
-check the same things. rama has shellcheck and zsh from `apt-packages.txt`,
-and lychee and markdownlint from mise. Rendering reads the machine it runs
-on, because a template may call a program, as `.chezmoi.toml.tmpl` calls
+check the same things. rama has zsh from `apt-packages.txt`, and shellcheck,
+lychee and markdownlint from mise. Rendering reads the machine it runs on,
+because a template may call a program, as `.chezmoi.toml.tmpl` calls
 `hostname`.
 
-The two runs can still differ in one way. rama's shellcheck is the one Ubuntu
-packages, and the runner installs the newest release. When a new release adds
-a finding, the pull request's run fails first.
+The two runs can still differ in one way. rama's shellcheck, lychee and
+markdownlint move to the newest release when `mise upgrade` or topgrade
+runs, and the runner installs the newest release on every run. When a new
+release adds a finding and rama has not been upgraded since, the pull
+request's run fails first.
 
 An exception to a shellcheck finding is a `# shellcheck` comment beside the
 line, with its reason, as `certification/record.sh` has.
