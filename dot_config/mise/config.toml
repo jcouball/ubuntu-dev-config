@@ -21,6 +21,10 @@ actionlint = "latest"
 chezmoi = "latest"
 dive = "latest"
 goreleaser = "latest"
+# A fork of actionlint that is under active development, installed beside it
+# so that repos can be moved from one to the other. Its command is
+# `jactionlint`.
+jactionlint = "latest"
 lychee = "latest"
 minio = "latest"
 prettier = "latest"
