@@ -210,7 +210,7 @@ A job run through Rex needs none of this: the Rex server holds it.
 ## Neuromancer and cortex (macOS)
 
 - Both are Apple silicon Macs. The remote shell is zsh, and a command
-  run through Rex or over ssh has Homebrew and asdf on its `PATH`.
+  run through Rex or over ssh has Homebrew and mise on its `PATH`.
   Repos are cloned under `~/github/<owner>/<repo>`.
 - sudo needs my password, and a remote session cannot type it. Anything
   that needs sudo is mine to run: mac-dev-config's
