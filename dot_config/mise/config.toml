@@ -26,7 +26,6 @@ chezmoi = "latest"
 dive = "latest"
 goreleaser = "latest"
 lychee = "latest"
-minio = "latest"
 prettier = "latest"
 # Ubuntu carries shellcheck, one release or more behind. The pull request
 # check runs the newest release, and a new release can add findings, so this
