@@ -11,9 +11,32 @@ cleanup = true
 # A list of steps to exclusively run. All other steps will be skipped
 only = [
     "system", # apt: Ubuntu's archive and the vendor repositories
-    "mise", # tools set to "latest" in ~/.config/mise/config.toml
     "shell",
     "vscode",
     "chezmoi",
     "github_cli_extensions",
+    "custom_commands", # [commands] below; topgrade runs them last
 ]
+
+# Deliberately not in the list:
+#
+#   mise -- with `cleanup = true` above, topgrade's mise step runs
+#           `mise prune` after `mise upgrade`, and topgrade has no setting
+#           that turns cleanup off for one step. The prune keeps a version
+#           only if a config file that mise has read asks for it, and
+#           deletes every other installed version. That takes a Ruby
+#           installed by hand for a test run, and a version pinned by a
+#           project that mise has not been run in. Nobody is watching when
+#           it does. The command below runs the step's other two commands
+#           and leaves the prune out.
+
+# topgrade runs each command with the login shell and `-c`.
+#
+# "mise" does what topgrade's mise step does, without the prune. `mise plugins
+# update` updates mise's plugins; there are none today, and it then does
+# nothing and exits 0. `mise upgrade` moves the tools set to "latest" in
+# ~/.config/mise/config.toml to their newest release and leaves an exact
+# version alone. `--yes` answers any question mise would ask, because nobody
+# is there to answer it.
+[commands]
+"mise" = "mise plugins update && mise upgrade --yes"
