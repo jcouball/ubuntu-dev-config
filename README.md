@@ -219,8 +219,9 @@ Edit the version in `dot_config/mise/config.toml`, then `chezmoi apply`.
 ### Install a Ruby for one test run
 
 To test on a Ruby that is not installed, run `mise install ruby@3.3`. It
-installs beside the others and changes no default. See the note on
-`mise prune` under [Updates](#updates).
+installs beside the others and changes no default. topgrade leaves it
+installed. Remove it with `mise uninstall ruby@<version>`. A `mise prune` run
+by hand removes it too: see the note under [Updates](#updates).
 
 ### Install a VS Code extension
 
@@ -1398,15 +1399,25 @@ limits it to these steps:
   for the sudo password. The `autoremove` comes from `cleanup =
   true` and removes packages that were installed only as dependencies and are
   no longer needed.
-- `mise`: `mise upgrade` and `mise prune`. The upgrade moves tools set to
-  `latest` forward. Runtimes pinned to an exact version do not move.
 - `vscode`: updates the extensions.
 - `chezmoi`: pulls this repo and applies it.
 - `shell` and `github_cli_extensions`.
+- `custom_commands`: one command, named `mise`, which runs `mise plugins
+  update` and then `mise upgrade --yes`. The upgrade moves tools set to
+  `latest` forward. Runtimes pinned to an exact version do not move.
 
-**`mise prune` deletes versions no config refers to.** A Ruby installed by hand
-for one test run, with `mise install ruby@3.3`, is removed the next time
-topgrade runs. To keep one, add it to the mise config.
+**topgrade does not run `mise prune`.** topgrade's own `mise` step is left out
+of the list, because with `cleanup = true` it runs `mise prune` after the
+upgrade, and topgrade has no setting that turns cleanup off for one step. The
+`mise` command above runs the step's other two commands.
+
+`mise prune` keeps a version only if a config file that mise has read asks for
+it. Those files are the global config, and the `mise.toml` or `.tool-versions`
+of each project mise has been run in. It deletes every other installed
+version. That takes a Ruby installed by hand for one test run. It also takes a
+version pinned by a project mise has never been run in, because mise learns of
+a project's pin the first time it runs there. Run it by hand, and run
+`mise prune --dry-run` first to see what it would remove.
 
 **`unattended-upgrades` covers security fixes between topgrade runs.** Ubuntu
 enables it by default. It applies security updates from Ubuntu's own archive
