@@ -216,6 +216,14 @@ uninstalls.
 
 Edit the version in `dot_config/mise/config.toml`, then `chezmoi apply`.
 
+`mise outdated --bump` lists the newer release of each runtime. `--bump` is
+required: every runtime is pinned to an exact version, and without the flag
+`mise outdated` looks only within the pin and lists none of them.
+
+The mise commands themselves, with what each option is for, are in the
+[mise cheat sheet](https://github.com/jcouball/dev-config/blob/main/mise.md), which every
+machine shares.
+
 ### Install a Ruby for one test run
 
 To test on a Ruby that is not installed, run `mise install ruby@3.3`. It
