@@ -17,10 +17,8 @@ rust = "1.100.1"
 
 # Tools in mise's registry. `latest` means `mise upgrade` (and so topgrade)
 # moves them forward.
-actionlint = "latest"
-# A fork of actionlint that is under active development, installed beside it
-# so that repos can be moved from one to the other. Its command is `arbitre`.
-# Before version 3 it was called jactionlint.
+# Lints GitHub Actions workflows. A fork of actionlint that is under active
+# development. Before version 3 it was called jactionlint.
 arbitre = "latest"
 chezmoi = "latest"
 dive = "latest"
