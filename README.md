@@ -174,9 +174,6 @@ Afterwards, by hand:
    [Change the primary development machine](#change-the-primary-development-machine).
 7. Sign in to VS Code with GitHub and turn on Settings Sync.
 8. Sign in to Telegram by scanning its QR code from the phone app.
-9. In Warp, set Terminal font to `MesloLGS NF` under Settings > Appearance >
-   Text. Warp does not sync or restore the setting, and script
-   `after_07_terminal_font` sets the font only for Ptyxis.
 
 The rebuilt machine's chezmoi source is on `stable`, because that is what the
 command above cloned. Leave it there until the configuration is next changed
@@ -676,7 +673,7 @@ Two consequences of the principle:
 | What | Source | Declared in |
 | --- | --- | --- |
 | Compilers, libraries, services, zsh, sshd, and every tool Ubuntu carries | apt, Ubuntu archive | [apt-packages.txt](apt-packages.txt) |
-| VS Code, `gh`, the 1Password app and CLI, Claude Code, mise, Chrome, Slack, Warp, Typora, Docker Engine, Tailscale, Rex | apt, vendor repositories | script `before_03_vendor_apt_repositories` |
+| VS Code, `gh`, the 1Password app and CLI, Claude Code, mise, Chrome, Slack, Typora, Docker Engine, Tailscale, Rex | apt, vendor repositories | script `before_03_vendor_apt_repositories` |
 | Ruby, Node, Python, Go, Rust | mise | [dot_config/mise/config.toml](dot_config/mise/config.toml) |
 | Command-line tools with no apt package, including chezmoi and topgrade, and shellcheck, whose apt package is behind the newest release | mise | the same file |
 | VS Code extensions | `code --install-extension` | [vscode-extensions.txt](vscode-extensions.txt) |
@@ -783,7 +780,7 @@ Script 13 is `run_`, and runs on every apply.
 | `before_00_set_host_name` | Stops on a machine that is not amd64; `hostnamectl set-hostname`, and fixes `/etc/hosts` | the host name answer changes |
 | `before_01_apt_install` | Installs the missing packages from `apt-packages.txt`, upgrading none; checks sshd is running; adds the user to the `kvm` group; turns `thermald` off on a machine that is not a laptop | `apt-packages.txt` changes |
 | `before_02_set_login_shell` | Makes zsh the login shell | the script changes |
-| `before_03_vendor_apt_repositories` | Registers twelve vendor apt repositories and installs their packages; pins `rex` to Rex's repository; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
+| `before_03_vendor_apt_repositories` | Registers the vendor apt repositories and installs their packages; pins `rex` to Rex's repository; adds the user to the `docker` group; checks tailscaled is running, and says when Tailscale is not signed in | the script changes |
 | `after_04_mise_install` | `mise install`, then verifies nothing declared is missing | the mise config changes |
 | `after_05_vscode_extensions` | Installs the missing extensions from `vscode-extensions.txt` with one `code` command, run up to three times while any is missing | `vscode-extensions.txt` changes |
 | `after_06_snap_install` | Installs the missing snaps from `snap-packages.txt`; skips itself where snapd is not running | `snap-packages.txt` changes |
@@ -1461,7 +1458,6 @@ because the clean machine and rama are on different releases. See
 | `1password-cli` | Not in the archive |
 | `claude-code` | Not in the archive |
 | `mise` | Not in the archive |
-| `warp-terminal` | Not in the archive |
 | `typora` | Not in the archive |
 | `docker-ce` and its plugins | The archive has `docker.io`, Ubuntu's own build; Docker's repository has Docker's releases and the Compose and Buildx plugins |
 | `tailscale` | Not in the archive |
@@ -1476,7 +1472,7 @@ releases with major regressions. To switch, change the URI and suite in script
 03 from `latest` to `stable`.
 
 The script checks the Claude Code and Docker signing keys against the
-fingerprints Anthropic and Docker document. The other ten keys are fetched
+fingerprints Anthropic and Docker document. The other keys are fetched
 over HTTPS from the vendor, as each vendor's own instructions do.
 
 The 1Password app, Chrome, and Slack are published for amd64 only, and amd64
@@ -1499,7 +1495,7 @@ a virtual machine, which Linux does not need. The script adds the user to the
 `docker` group, so `docker` runs without `sudo`, including in a command started
 over ssh. Membership of that group is equivalent to root access.
 
-**Four packages register their vendor's repository themselves.** apt refuses to
+**Some packages register their vendor's repository themselves.** apt refuses to
 update when two files define one repository with different keys, and warns on
 every update when they differ in any other way. The script avoids a second
 definition in each case:
@@ -1508,7 +1504,6 @@ definition in each case:
 | --- | --- | --- |
 | `1password` | Rewrites `1password.sources` on every install and upgrade | Uses the same file name |
 | `google-chrome-stable` | Rewrites `google-chrome.sources` on every install and upgrade | Uses the same file name |
-| `warp-terminal` | Writes `warpdotdev.sources` only when it is missing | Uses the same file name, so the package leaves it alone |
 | `slack-desktop` | A daily cron job writes `slack.list` | Turns the cron job's switch off in `/etc/default/slack` |
 
 For 1Password and Chrome, the file on disk is the package's version after an
@@ -1667,9 +1662,6 @@ Each of these is left out on purpose. The linked section has the detail.
   extensions as well, and
   [Install a VS Code extension](#install-a-vs-code-extension) says what follows
   from running both.
-- **Warp's settings.** The repo installs Warp and manages none of its
-  settings. Warp does not sync or restore its terminal font, so setting it is
-  one of the steps by hand in [Rebuild from nothing](#rebuild-from-nothing).
 - **Desktop settings, apart from three.** The repo sets the dock, the font of
   the Ptyxis terminal, and natural scrolling for the mouse wheel.
   [Scripts](#scripts) lists the three scripts. Every other GNOME setting is as
@@ -1695,7 +1687,7 @@ Each of these is left out on purpose. The linked section has the detail.
 | VS Code extensions | Brewfile `vscode` lines | `vscode-extensions.txt` |
 | powerlevel10k | Homebrew formula | git checkout kept by chezmoi |
 | Claude Code | Homebrew cask | Anthropic's apt repository |
-| 1Password, Chrome, Slack, Warp, Typora | Homebrew casks | each vendor's apt repository |
+| 1Password, Chrome, Slack, Typora | Homebrew casks | each vendor's apt repository |
 | Docker | Docker Desktop, a Homebrew cask | Docker Engine, from Docker's apt repository |
 | Tailscale | the app on a MacBook, the daemon from a Homebrew formula on a Mac with no battery | the package from Tailscale's apt repository |
 | What limits ssh to the LAN and the tailnet | sshd's `AllowUsers` | ufw for the LAN; the tailnet is not filtered |
@@ -1704,8 +1696,8 @@ Each of these is left out on purpose. The linked section has the detail.
 Not carried over, because they are macOS-only:
 
 - App Store apps, and every cask not named in the table above.
-- The OpenJDK link script (Java comes from apt's `default-jdk`), the Amphetamine
-  Power Protect script, and the Warp quarantine script.
+- The OpenJDK link script (Java comes from apt's `default-jdk`) and the Amphetamine
+  Power Protect script.
 - `scutil`, `plutil`, `xcrun`, `path_helper`, `java_home`, and the Amazon Q
   blocks in the shell files.
 - The `sophon` and Proxmox entries in the ssh config. Their keys live on the
