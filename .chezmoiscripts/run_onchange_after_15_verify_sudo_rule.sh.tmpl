@@ -20,11 +20,37 @@
 #
 #   - the new file is written beside the target under a name with a dot in
 #     it, which sudo does not read, and `visudo -c` has to accept it there;
-#   - it is moved over the target in one step, so sudo never reads half a
-#     file;
-#   - `visudo -c` then has to accept the whole configuration. If it does not,
-#     that same shell puts the earlier file back, or removes the new one where
-#     there was none, and the apply fails.
+#   - an earlier copy of the rule is moved aside, also to a name with a dot,
+#     and `visudo -c` is asked what it objects to with no rule in place;
+#   - the new file is renamed to the target, so sudo never reads half a file,
+#     and `visudo -c` is asked again. The rule stays if the whole
+#     configuration now passes, or if `visudo -c` fails as it did without the
+#     rule: the same ordinary exit status and exactly the same complaints. A
+#     `visudo -c` that was itself killed has given no answer, and does not
+#     count. Otherwise that same shell puts the earlier copy back, or removes
+#     the new one where there was none, and the apply fails.
+#
+# From the moment the earlier copy is moved aside until the new rule is
+# accepted, that shell puts things back however it ends: a step that fails, or
+# a hangup, interrupt or termination signal. While it is putting things back
+# it ignores those three signals, so that step always finishes, and it does
+# the same while it accepts the new rule. A shell killed outright cannot, so
+# the next run starts by putting back any copy it finds moved aside. That next
+# run goes through sudo like this one. If the rule the killed shell left in
+# place were one sudo will not run with, the copy would have to be put back
+# from a root shell that does not depend on sudo, such as recovery mode.
+#
+# A clean answer is not required, because another file in /etc/sudoers.d may
+# already draw a complaint that is not this script's to fix. The case that
+# showed this is from mac-dev-config, whose copy of this script is kept the
+# same as this one: on a Mac, Amphetamine Power Protect installs its file with
+# mode 644, and classic `visudo -c` fails on that mode alone, though sudo
+# reads the file. rama's sudo-rs does not object to that mode, and this repo
+# installs no such file, but the script does not rely on either.
+#
+# The comparison is against the machine with no rule, not against the machine
+# as it was, so a broken copy of the rule left by hand is replaced like any
+# other and does not count as how things should be.
 #
 # The rule is embedded below, so editing sudoers-verify-reads re-runs this.
 
@@ -66,8 +92,9 @@ sed "s/@ACCOUNT@/$ACCOUNT/g" >"$rule" <<'EOF_RULE'
 EOF_RULE
 
 # Runs as root, in one shell. $1 is the rendered rule and $2 the target.
-# Exit 2: the rule does not parse, and nothing was changed. Exit 3: the whole
-# configuration did not parse with it in place, and it was taken out again.
+# Exit 2: the rule does not parse, and nothing was changed. Exit 3: with it in
+# place `visudo -c` had a complaint it did not have without it, printed here,
+# and what was there before is back.
 # shellcheck disable=SC2016  # expanded by the root shell, not by this one
 ROOT_STEPS='
 set -eu
@@ -75,27 +102,91 @@ rule="$1"
 target="$2"
 staged="$target.new"
 saved="$target.old"
-rm -f "$staged" "$saved"
+# visudo -c is read below, so have it answer in English whatever the locale.
+LC_ALL=C
+export LC_ALL
+# What visudo -c objects to in the answer given: every line that is not a
+# file parsing.
+complaints() {
+  printf "%s\n" "$1" | grep -v ": parsed OK\$" || true
+}
+# Put back what was there when this run started: the earlier copy of the
+# rule, or no rule.
+restore() {
+  if [ -e "$saved" ]; then
+    mv -f "$saved" "$target"
+  elif [ "$had_one" -eq 0 ]; then
+    rm -f "$target"
+  fi
+  rm -f "$staged"
+}
+# Runs however this shell ends. armed is 1 from the first change to the
+# target until the new rule is accepted or what was there is back. The three
+# signals are ignored from here on: this may be running from the EXIT trap,
+# which the shell does not enter a second time, so a signal during restore
+# would otherwise end the shell with the job half done.
+on_exit() {
+  if [ "$armed" -eq 1 ]; then
+    trap "" HUP INT TERM
+    restore
+    armed=0
+  fi
+}
+# An earlier run that was killed outright left the copy it had moved aside.
+# That copy is what was in place, so it goes back before anything else.
+if [ -e "$saved" ]; then
+  mv -f "$saved" "$target"
+fi
+rm -f "$staged"
 install -o root -g root -m 0440 "$rule" "$staged"
 if ! visudo -c -f "$staged" >/dev/null 2>&1; then
   rm -f "$staged"
   exit 2
 fi
+# Whether there is a rule already is settled before the traps are set, so
+# restore never removes one it was not told about.
 had_one=0
 if [ -e "$target" ]; then
-  cp -p "$target" "$saved"
   had_one=1
 fi
+armed=1
+trap on_exit EXIT
+trap "exit 1" HUP INT TERM
+if [ "$had_one" -eq 1 ]; then
+  mv -f "$target" "$saved"
+fi
+base=0
+answer="$(visudo -c 2>&1)" || base=$?
+without="$(complaints "$answer")"
 mv -f "$staged" "$target"
-if visudo -c >/dev/null 2>&1; then
+status=0
+answer="$(visudo -c 2>&1)" || status=$?
+with="$(complaints "$answer")"
+# Kept when the whole configuration passes. Kept too when it fails just as it
+# did with no rule: the same status, the same complaints. A status of 126 or
+# more is no answer at all, since visudo did not run or was killed, and an
+# empty answer from that must not pass for "no new complaint".
+same=0
+if [ "$status" -eq "$base" ] && [ "$status" -lt 126 ] && [ "$with" = "$without" ]; then
+  same=1
+fi
+if [ "$status" -eq 0 ] || [ "$same" -eq 1 ]; then
+  # No signal between dropping the saved copy and standing down: a copy left
+  # behind here would be put back over the accepted rule by the next run.
+  trap "" HUP INT TERM
   rm -f "$saved"
+  armed=0
   exit 0
 fi
-if [ "$had_one" -eq 1 ]; then
-  mv -f "$saved" "$target"
-else
-  rm -f "$target"
-fi
+# Out first, then the report: a report that cannot be written must not leave
+# the rule in.
+on_exit
+{
+  echo "visudo -c, with the new rule in place (status $status):"
+  printf "%s\n" "${with:-(no complaint)}"
+  echo "visudo -c, with no rule in place (status $base):"
+  printf "%s\n" "${without:-(no complaint)}"
+} >&2 || true
 exit 3
 '
 
@@ -109,7 +200,7 @@ case "$status" in
     exit 1
     ;;
   3)
-    echo "❌ sudo's configuration did not parse with the new $TARGET in place." >&2
+    echo "❌ visudo -c had a new complaint, above, with the new $TARGET in place." >&2
     echo "   It was taken out again, and what was there before is back." >&2
     exit 1
     ;;

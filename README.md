@@ -803,7 +803,7 @@ Script 13 is `run_`, and runs on every apply.
 | `after_12_mouse_scroll` | Turns on natural scrolling for the mouse wheel; skips itself where GNOME is not installed, and fails outside a desktop session, so a later apply retries | the script changes |
 | `after_13_git_hooks_path` | Sets `core.hooksPath` to `.githooks` in the chezmoi source, so git runs [the hooks](#the-hooks) there | every apply |
 | `after_14_rex` | Enables `rex.socket` for the account and turns on lingering; stops on a copy of the Rex units in `~/.config/systemd/user`; skips itself where systemd is not running | the script changes |
-| `after_15_verify_sudo_rule` | Installs `sudoers-verify-reads` as `/etc/sudoers.d/verify-reads`, after `visudo -c` accepts it, and removes it again if sudo's configuration does not parse with it in place; skips itself where sudo is not installed | `sudoers-verify-reads` changes |
+| `after_15_verify_sudo_rule` | Installs `sudoers-verify-reads` as `/etc/sudoers.d/verify-reads`, after `visudo -c` accepts it, and removes it again if `visudo -c` objects to something with it in place that it did not object to without it; skips itself where sudo is not installed | `sudoers-verify-reads` changes |
 
 `before_` scripts run before chezmoi writes any file; `after_` scripts run
 after, because script 04 reads `~/.config/mise/config.toml` and script 09
@@ -906,12 +906,40 @@ at a way to do that safely.
 rama's sudo is sudo-rs, which wants a backslash before each `=` and `,` in an
 argument.
 
-**Installing it cannot leave sudo broken.** A sudoers file that does not parse
+**The install is built not to leave sudo broken.** A sudoers file that does not parse
 can stop sudo working, and then nothing run through sudo could remove it. So
-script 15 does the whole install in one root shell: it writes the file under a
-name sudo does not read, has `visudo -c` accept it, moves it into place in one
-step, and has `visudo -c` accept the whole configuration. If that last check
-fails, the same shell puts back what was there before.
+script 15 does the whole install in one root shell. It writes the file under a
+name sudo does not read and has `visudo -c` accept it. It moves any earlier
+copy of the rule aside and asks `visudo -c` what it objects to with no rule in
+place. Then it renames the new file into place and asks again. The rule stays
+if the whole configuration passes, or if the second check fails exactly as the
+first did: the same exit status and the same complaints. A check that was
+itself killed counts as no answer. Otherwise the same shell puts back what was
+there before, and prints both answers.
+
+It does not ask for a clean answer, because another file there may already
+draw a complaint. The case that showed this is from a Mac, where mac-dev-config
+runs the same script: Amphetamine Power Protect installs a sudoers file with
+mode 644, which classic `visudo -c` fails on though sudo reads the file. rama
+has no such file and its sudo-rs does not object to that mode, but the script
+does not rely on either.
+
+That shell also puts things back if it is stopped partway, by a failing step
+or a signal, and ignores further signals until it has finished doing so. If it
+is killed outright, it cannot, and the next run puts back the copy it had
+moved aside before doing anything else.
+
+That is the one case with no guarantee. The next run goes through sudo, so it
+works only if sudo still runs with whatever the killed shell left in place. If
+sudo refuses, put the copy back from a root shell that does not depend on
+sudo, such as recovery mode:
+
+```bash
+mv /etc/sudoers.d/verify-reads.old /etc/sudoers.d/verify-reads
+```
+
+With no `verify-reads.old` there, the machine had no rule before, so remove
+`/etc/sudoers.d/verify-reads` instead.
 
 **`verify.sh` reads the installed file back** and compares it with the repo's,
 ignoring any password typed earlier in the session, so a pass means the rule
