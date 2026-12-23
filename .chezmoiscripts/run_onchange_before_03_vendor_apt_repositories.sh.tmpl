@@ -104,12 +104,6 @@ add_repository mise \
   https://mise.jdx.dev/gpg-key.pub mise-archive-keyring.asc \
   https://mise.jdx.dev/deb stable
 
-# The warp-terminal package writes warpdotdev.sources only when the file is
-# missing, so this definition stays.
-add_repository warpdotdev \
-  https://releases.warp.dev/linux/keys/warp.asc warp.asc \
-  https://releases.warp.dev/linux/deb stable
-
 # A flat repository: the suite is a path and there are no components.
 add_repository typora \
   https://downloads.typora.io/typora.gpg typora.gpg \
@@ -164,7 +158,6 @@ packages=(
   1password-cli
   claude-code
   mise
-  warp-terminal
   typora
   docker-ce
   docker-ce-cli
