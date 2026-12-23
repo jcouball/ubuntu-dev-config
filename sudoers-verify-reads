@@ -1,0 +1,14 @@
+# The read-only commands verify.sh runs as root, allowed without a password.
+#
+# Script 15 installs this file as /etc/sudoers.d/verify-reads, with the
+# account's name filled in. "The sudo rule for verify.sh" in the README says
+# what each line is for.
+#
+# Every argument is fixed: sudo runs each command with exactly these arguments
+# and no others. A line that ended at the command's path would allow any
+# arguments, and `sshd -f <file>` as root reads a file of the caller's choosing.
+# In an argument, sudo needs a backslash before each `=` and `,`.
+@ACCOUNT@ ALL = (root) NOPASSWD: /usr/sbin/sshd -T -C user\=@ACCOUNT@\,host\=client\,addr\=192.168.0.2
+@ACCOUNT@ ALL = (root) NOPASSWD: /usr/sbin/ufw status verbose
+@ACCOUNT@ ALL = (root) NOPASSWD: /usr/sbin/ufw show added
+@ACCOUNT@ ALL = (root) NOPASSWD: /usr/bin/cat /etc/sudoers.d/verify-reads

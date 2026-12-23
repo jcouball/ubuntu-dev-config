@@ -1,0 +1,122 @@
+#!/bin/bash
+#
+# Let verify.sh make its root reads without a password.
+#
+# verify.sh reads four things as root: sshd's effective settings, the
+# firewall's state, the firewall's rules, and the file this script installs.
+# Without this rule those checks need `sudo -v` first, which asks for the
+# password, so the full check cannot be made by anything with no terminal to
+# type one at: an agent, or record.sh run by one.
+#
+# The rule is sudoers-verify-reads, installed as /etc/sudoers.d/verify-reads.
+# It allows those four commands, each with its arguments fixed, and nothing
+# else. Everything else sudo does still asks for the password, `chezmoi apply`
+# included.
+#
+# THE FILE IS CHECKED BEFORE IT IS INSTALLED, AND AGAIN IN PLACE. A sudoers
+# file that does not parse can stop sudo working, and then nothing run through
+# sudo could take it out again. So everything that touches /etc/sudoers.d
+# happens in one root shell, started while sudo still works:
+#
+#   - the new file is written beside the target under a name with a dot in
+#     it, which sudo does not read, and `visudo -c` has to accept it there;
+#   - it is moved over the target in one step, so sudo never reads half a
+#     file;
+#   - `visudo -c` then has to accept the whole configuration. If it does not,
+#     that same shell puts the earlier file back, or removes the new one where
+#     there was none, and the apply fails.
+#
+# The rule is embedded below, so editing sudoers-verify-reads re-runs this.
+
+set -euo pipefail
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "❌ Do not run 'sudo chezmoi apply'." >&2
+  echo "   Instead:  sudo -v && chezmoi apply" >&2
+  exit 1
+fi
+
+TARGET=/etc/sudoers.d/verify-reads
+ACCOUNT="$(id -un)"
+
+if ! command -v sudo >/dev/null || ! command -v visudo >/dev/null; then
+  echo ">> Skipping the sudo rule for verify.sh: sudo is not installed here."
+  exit 0
+fi
+
+# The name goes into a sudoers file as it is, so it has to be a plain one.
+case "$ACCOUNT" in
+  ''|*[!a-z0-9_-]*|[!a-z_]*)
+    echo "❌ The account name '$ACCOUNT' is not one this script will write into a sudoers file." >&2
+    exit 1
+    ;;
+esac
+
+if ! sudo -n true 2>/dev/null && [ ! -t 0 ]; then
+  echo "❌ Installing the sudo rule for verify.sh needs sudo, and there is no terminal to prompt on." >&2
+  echo "   Run 'sudo -v' first, then 'chezmoi apply' -- NOT 'sudo chezmoi apply'." >&2
+  exit 1
+fi
+
+rule="$(mktemp)"
+trap 'rm -f "$rule"' EXIT
+
+sed "s/@ACCOUNT@/$ACCOUNT/g" >"$rule" <<'EOF_RULE'
+{{ include "sudoers-verify-reads" -}}
+EOF_RULE
+
+# Runs as root, in one shell. $1 is the rendered rule and $2 the target.
+# Exit 2: the rule does not parse, and nothing was changed. Exit 3: the whole
+# configuration did not parse with it in place, and it was taken out again.
+# shellcheck disable=SC2016  # expanded by the root shell, not by this one
+ROOT_STEPS='
+set -eu
+rule="$1"
+target="$2"
+staged="$target.new"
+saved="$target.old"
+rm -f "$staged" "$saved"
+install -o root -g root -m 0440 "$rule" "$staged"
+if ! visudo -c -f "$staged" >/dev/null 2>&1; then
+  rm -f "$staged"
+  exit 2
+fi
+had_one=0
+if [ -e "$target" ]; then
+  cp -p "$target" "$saved"
+  had_one=1
+fi
+mv -f "$staged" "$target"
+if visudo -c >/dev/null 2>&1; then
+  rm -f "$saved"
+  exit 0
+fi
+if [ "$had_one" -eq 1 ]; then
+  mv -f "$saved" "$target"
+else
+  rm -f "$target"
+fi
+exit 3
+'
+
+echo ">> Installing $TARGET, the sudo rule for verify.sh's root reads..."
+status=0
+sudo /bin/sh -c "$ROOT_STEPS" sh "$rule" "$TARGET" || status=$?
+case "$status" in
+  0) ;;
+  2)
+    echo "❌ sudoers-verify-reads does not parse as a sudoers file. Nothing was installed." >&2
+    exit 1
+    ;;
+  3)
+    echo "❌ sudo's configuration did not parse with the new $TARGET in place." >&2
+    echo "   It was taken out again, and what was there before is back." >&2
+    exit 1
+    ;;
+  *)
+    echo "❌ Installing $TARGET failed with status $status." >&2
+    exit 1
+    ;;
+esac
+
+echo ">> verify.sh can now read sshd's settings and the firewall's rules without a password."

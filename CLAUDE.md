@@ -22,6 +22,12 @@ from a scratch clone on rama) is still worth making for a new script under
 `.chezmoiscripts`. Make it once, after review, on the commit that will merge.
 
 Certifying and recording happen on rama (`ssh rama`), in the chezmoi source,
-which follows `main`. `certify.sh` can be run over ssh. `record.sh` and
-`chezmoi update` need the sudo password, so ask the owner to run those; never
-report a run that did not happen. Nothing but `record.sh` pushes to `stable`.
+which follows `main`. `certify.sh`, `verify.sh` and `record.sh` need no
+password and no terminal, so run them through Rex or over ssh. Record a
+CERTIFIED run without asking, and tell the owner afterwards. Never report a run
+that did not happen. Nothing but `record.sh` pushes to `stable`.
+
+`chezmoi update` asks for the sudo password when a script that needs root
+runs. Look first: `chezmoi git -- pull`, then `chezmoi status`, and read each
+script it lists for `sudo`. If none uses it, run `chezmoi update`. If one does,
+do not start: give the owner `sudo -v && chezmoi update` to run.

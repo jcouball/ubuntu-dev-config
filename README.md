@@ -57,6 +57,7 @@ test. See [Not done yet](#not-done-yet) for what it leaves untested.
   - [Which shell](#which-shell)
   - [Remote access over SSH](#remote-access-over-ssh): key-only logins from the
     LAN and the tailnet
+    - [The sudo rule for verify.sh](#the-sudo-rule-for-verifysh)
     - [Tailscale](#tailscale)
     - [Rex](#rex)
     - [Set up a client](#set-up-a-client)
@@ -272,16 +273,18 @@ chezmoi diff
 ```
 
 `verify.sh` is the stronger check, because it looks at outcomes, not files.
-On rama, in a terminal:
+On rama, in the chezmoi source:
 
 ```bash
-sudo -v && ./certification/verify.sh
+./certification/verify.sh
 ```
 
-`sudo -v` first, because sshd's effective settings and the firewall's rules
-can only be read as root. Without it those two checks print `WARN` and the
-rest run. Nothing is skipped on rama, so a clean run ends with 0 warnings and
-0 excluded.
+It asks for no password and needs no terminal. sshd's effective settings and
+the firewall's rules can only be read as root, and
+[the sudo rule for verify.sh](#the-sudo-rule-for-verifysh) allows exactly
+those reads. Where the rule is missing, run `sudo -v` first; without either,
+those checks print `WARN` and the rest run. Nothing is skipped on rama, so a
+clean run ends with 0 warnings and 0 excluded.
 
 What `verify.sh` expects comes from the chezmoi source directory on the machine
 it runs on: the package lists, the firewall rules, the dock, the sshd settings.
@@ -524,8 +527,15 @@ unless all of these hold:
   real-hardware half. A warning or an excluded check there is a check that was
   not made.
 
-It asks for the sudo password, because `verify.sh` reads sshd's settings and
-the firewall's rules as root. So it needs a terminal. Over ssh, use `ssh -t`.
+It asks for no password and needs no terminal: `verify.sh` reads sshd's
+settings and the firewall's rules as root through
+[the sudo rule for verify.sh](#the-sudo-rule-for-verifysh). If the rule is not
+answering, it says so and asks for the password as it used to, which needs a
+terminal.
+
+`chezmoi update` is different. It asks for the password whenever a script that
+needs root runs, so after a merge that changes one, the update is the owner's
+to run.
 
 It then shows the tag, creates it on the commit, and pushes the tag and
 `stable` together, so both arrive or neither does. The push uses the
@@ -730,6 +740,7 @@ vscode-extensions.txt              what script 05 installs into VS Code (ignored
 dock-favorites.txt                 the dock's pinned launchers; script 11 sets them (ignored)
 dock-settings.txt                  the dock's settings; script 11 sets them (ignored)
 sshd-rama.conf                     sshd settings; script 09 installs it (ignored)
+sudoers-verify-reads               the sudo rule for verify.sh; script 15 installs it (ignored)
 ufw-rules.txt                      firewall rules; script 10 adds them (ignored)
 
 dot_zshenv                         every zsh: PATH, with mise's shims
@@ -792,6 +803,7 @@ Script 13 is `run_`, and runs on every apply.
 | `after_12_mouse_scroll` | Turns on natural scrolling for the mouse wheel; skips itself where GNOME is not installed, and fails outside a desktop session, so a later apply retries | the script changes |
 | `after_13_git_hooks_path` | Sets `core.hooksPath` to `.githooks` in the chezmoi source, so git runs [the hooks](#the-hooks) there | every apply |
 | `after_14_rex` | Enables `rex.socket` for the account and turns on lingering; stops on a copy of the Rex units in `~/.config/systemd/user`; skips itself where systemd is not running | the script changes |
+| `after_15_verify_sudo_rule` | Installs `sudoers-verify-reads` as `/etc/sudoers.d/verify-reads`, after `visudo -c` accepts it, and removes it again if sudo's configuration does not parse with it in place; skips itself where sudo is not installed | `sudoers-verify-reads` changes |
 
 `before_` scripts run before chezmoi writes any file; `after_` scripts run
 after, because script 04 reads `~/.config/mise/config.toml` and script 09
@@ -855,6 +867,67 @@ private, publish it on the loopback address: `-p 127.0.0.1:8080:80`.
 Redis on rama is unreachable from another machine on the LAN until it has a
 rule. See [Open a port](#open-a-port). Connections from rama to itself,
 outbound connections, ping, and `rama.local` name lookups need no rule.
+
+### The sudo rule for verify.sh
+
+sudo asks for the account's password, with one exception.
+[sudoers-verify-reads](sudoers-verify-reads) is installed as
+`/etc/sudoers.d/verify-reads`, and lets the account run four commands as root
+without one:
+
+| Command | What `verify.sh` reads with it |
+| --- | --- |
+| `sshd -T -C user=<account>,host=client,addr=192.168.0.2` | The settings sshd will apply to a login, whatever the files say |
+| `ufw status verbose` | Whether the firewall is on, and its defaults |
+| `ufw show added` | The firewall's rules |
+| `cat /etc/sudoers.d/verify-reads` | The rule itself, to compare with the repo's |
+
+They are there so that the full check can be made by something with no
+terminal to type a password at: an agent, or `record.sh` run by one. Before the
+rule, those checks were warnings in such a session, and `record.sh` refuses a
+run with a warning.
+
+**Each command changes nothing and prints settings, not secrets.** `sshd -T`
+reads the host keys to start, which is why it needs root, and prints none of
+them.
+
+**The arguments are fixed.** sudo runs each command with exactly the arguments
+in the file. `sudo ufw disable` asks for the password, and so does `sshd -T`
+with any other option. A rule that named `sshd` alone would let the account
+run `sshd -f <file>` as root, which reads a file of the caller's choosing.
+
+**Nothing else changes.** Every other sudo command asks for the password,
+`chezmoi apply` and `chezmoi update` included. Their scripts install packages
+and write sshd's and the firewall's settings, and a rule wide enough to cover
+that would be root without a password for anything running as the account.
+[dev-config issue 18](https://github.com/jcouball/dev-config/issues/18) looks
+at a way to do that safely.
+
+rama's sudo is sudo-rs, which wants a backslash before each `=` and `,` in an
+argument.
+
+**Installing it cannot leave sudo broken.** A sudoers file that does not parse
+can stop sudo working, and then nothing run through sudo could remove it. So
+script 15 does the whole install in one root shell: it writes the file under a
+name sudo does not read, has `visudo -c` accept it, moves it into place in one
+step, and has `visudo -c` accept the whole configuration. If that last check
+fails, the same shell puts back what was there before.
+
+**`verify.sh` reads the installed file back** and compares it with the repo's,
+ignoring any password typed earlier in the session, so a pass means the rule
+itself answered. It cannot see whose the file is, because the folder is
+closed to the account. sudo reads no sudoers file that root does not own, so a
+rule that answers is in a file that is root's.
+
+**If the rule goes missing,** `verify.sh` fails its check and `record.sh` asks
+for the password. `chezmoi apply` alone does not put it back, because script
+15 runs again only when the rule's text changes. Clear its record first:
+
+```bash
+chezmoi state delete --bucket=entryState \
+  --key="$HOME/.chezmoiscripts/15_verify_sudo_rule.sh"
+sudo -v && chezmoi apply
+```
 
 ### Tailscale
 
