@@ -11,10 +11,12 @@
 # rest of the script). It is also standalone. Run it on rama any time, to know
 # whether the machine still matches the repo:
 #
-#   sudo -v && ./certification/verify.sh
+#   ./certification/verify.sh
 #
-# `sudo -v` first, because sshd's effective settings and the firewall's rules
-# can only be read as root. Without it those two checks warn and the rest run.
+# sshd's effective settings and the firewall's rules can only be read as root.
+# Script 15 installs a sudo rule that allows exactly those reads without a
+# password. Where the rule is missing, run `sudo -v` first: without either,
+# those checks warn and the rest run.
 #
 # WHAT IS EXPECTED comes from the chezmoi source directory on the machine being
 # checked: the package lists, the firewall rules, the dock, the sshd settings.
@@ -80,7 +82,42 @@ if [ -z "$SRC" ]; then
   SRC_RESOLVED=0
 fi
 HAS_SYSTEMD=0; [ -d /run/systemd/system ] && HAS_SYSTEMD=1
-HAS_SUDO=0; sudo -n true 2>/dev/null && HAS_SUDO=1
+
+# Run a command as root, for a check that can only be made as root.
+#
+# Prints the command's output and returns its status, with one exception: it
+# returns $ROOT_READ_ASKED, and prints nothing, when sudo would not run the
+# command without asking for a password. The caller turns that into a warning,
+# because it is a check that was not made, not a check that failed.
+#
+# The commands are the ones in sudoers-verify-reads, which script 15 installs
+# so that they need no password. Each has to be written here as it is there,
+# full path and arguments: the rule allows nothing else. Where the rule is
+# missing, `sudo -v` beforehand has the same effect for a few minutes.
+#
+# "Asked for a password" is read from sudo's own message and from nothing
+# else: "a password is required" from sudo, "interactive authentication is
+# required" from sudo-rs. LC_ALL=C keeps the message in English. Anything else
+# sudo says is passed on and the status is the failure it was. A command that
+# itself exits with $ROOT_READ_ASKED is reported as a plain failure.
+#
+# --no-cache, given first, makes sudo ignore a password typed earlier in the
+# session. The answer then says what the rule allows, not what `sudo -v` did.
+ROOT_READ_ASKED=75
+root_read() {
+  local err status flags=(-n)
+  if [ "${1:-}" = "--no-cache" ]; then
+    flags=(-n -k)
+    shift
+  fi
+  { err="$({ LC_ALL=C sudo "${flags[@]}" "$@" 1>&3; } 2>&1)"; status=$?; } 3>&1
+  if grep -qE '^sudo: (a password is required|interactive authentication is required)' <<<"$err"; then
+    return "$ROOT_READ_ASKED"
+  fi
+  grep '^sudo: ' <<<"$err" >&2 || true
+  [ "$status" -ne "$ROOT_READ_ASKED" ] || return 1
+  return "$status"
+}
 
 # The entries of a list file: every line that is not blank and not a comment,
 # as the provisioning scripts read them.
@@ -570,6 +607,38 @@ else
   fi
 fi
 
+# --- sudo ------------------------------------------------------------------
+
+section "sudo"
+
+# The rule that lets the root reads below run without a password. It is read
+# back through the rule itself: /etc/sudoers.d is closed to the account, and
+# the rule's last line allows this one read. --no-cache, so that a password
+# typed earlier does not stand in for the rule.
+#
+# Whose the file is cannot be read for the same reason, and is not checked
+# here. sudo checks it: it reads no sudoers file that root does not own, so a
+# rule that answers is in a file that is root's.
+sudo_rule=/etc/sudoers.d/verify-reads
+if ! command -v sudo >/dev/null 2>&1; then
+  excluded "sudo rule for verify.sh not verified" "sudo is not installed here"
+elif ! have_list "$SRC/sudoers-verify-reads"; then
+  bad "sudoers-verify-reads not found" "$SRC/sudoers-verify-reads"
+else
+  rule_status=0
+  rule_installed="$(root_read --no-cache /usr/bin/cat "$sudo_rule")" || rule_status=$?
+  rule_expected="$(sed "s/@ACCOUNT@/$user_name/g" "$SRC/sudoers-verify-reads")"
+  if [ "$rule_status" -eq "$ROOT_READ_ASKED" ]; then
+    caution "$sudo_rule not read" "sudo asked for a password, so the rule is missing or is not the repo's: script 15 installs it"
+  elif [ "$rule_status" -ne 0 ]; then
+    bad "$sudo_rule is missing" "script 15 installs it"
+  elif [ "$rule_installed" = "$rule_expected" ]; then
+    ok "$sudo_rule matches sudoers-verify-reads"
+  else
+    bad "$sudo_rule differs from sudoers-verify-reads" "script 15 installs it"
+  fi
+fi
+
 # --- sshd ------------------------------------------------------------------
 
 section "sshd"
@@ -583,14 +652,18 @@ if [ -x /usr/sbin/sshd ]; then
   fi
 
   # What sshd will do, not what the file says: another drop-in could override
-  # it. sshd -T reads the host keys, so it needs root.
-  if [ "$HAS_SUDO" -eq 1 ]; then
-    sudo mkdir -p /run/sshd
+  # it. sshd -T reads the host keys, so it needs root. It also needs /run/sshd,
+  # which systemd makes at boot. Where there is no systemd, make it, which
+  # only works where sudo asks this account for nothing.
+  [ -d /run/sshd ] || sudo -n mkdir -p /run/sshd 2>/dev/null || true
+  sshd_status=0
+  sshd_settings="$(root_read /usr/sbin/sshd -T -C "user=$user_name,host=client,addr=192.168.0.2")" || sshd_status=$?
+  if [ "$sshd_status" -ne "$ROOT_READ_ASKED" ]; then
     # Lowercased before comparing. Which case sshd prints its keywords in
     # depends on its version: lowercase on Ubuntu 26.04, and as written in the
     # manual (PasswordAuthentication) on 26.10. Script 09 ignores case for the
     # same reason.
-    effective="$(sudo /usr/sbin/sshd -T -C "user=$user_name,host=client,addr=192.168.0.2" 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+    effective="$(tr '[:upper:]' '[:lower:]' <<<"$sshd_settings")"
     wrong=""
     for want in \
       'authenticationmethods publickey' \
@@ -610,7 +683,7 @@ if [ -x /usr/sbin/sshd ]; then
       bad "sshd's effective settings are missing:$wrong"
     fi
   else
-    caution "sshd's effective settings not read" "they need root: run 'sudo -v' and then this script again"
+    caution "sshd's effective settings not read" "sudo asked for a password: script 15 installs the rule that lets this run without one, or run 'sudo -v' first"
   fi
 
   if [ "$HAS_SYSTEMD" -eq 1 ]; then
@@ -652,10 +725,9 @@ if ! have_list "$SRC/ufw-rules.txt"; then
   bad "ufw-rules.txt not found" "$SRC/ufw-rules.txt"
 elif ! command -v ufw >/dev/null 2>&1 || [ "$HAS_SYSTEMD" -eq 0 ]; then
   excluded "firewall not verified" "ufw cannot run here"
-elif [ "$HAS_SUDO" -eq 0 ]; then
-  caution "firewall not read" "ufw's state needs root: run 'sudo -v' and then this script again"
+elif ufw_status="$(root_read /usr/sbin/ufw status verbose)"; [ $? -eq "$ROOT_READ_ASKED" ]; then
+  caution "firewall not read" "sudo asked for a password: script 15 installs the rule that lets this run without one, or run 'sudo -v' first"
 else
-  ufw_status="$(sudo ufw status verbose 2>/dev/null)"
   if has_line "$ufw_status" 'Status: active'; then
     ok "ufw is active"
   else
@@ -668,13 +740,19 @@ else
         "$(printf '%s\n' "$ufw_status" | grep '^Default:' | head -1)"
   fi
 
-  ufw_added="$(sudo ufw show added 2>/dev/null)"
+  # Its own read, allowed by its own line of the rule, so its own status.
+  added_status=0
+  ufw_added="$(root_read /usr/sbin/ufw show added)" || added_status=$?
   missing=0; rule_n=0
   while IFS= read -r rule; do
     rule_n=$((rule_n + 1))
     has_line "$ufw_added" "ufw $rule" || missing=$((missing + 1))
   done < <(list_entries "$SRC/ufw-rules.txt")
-  if [ "$missing" -eq 0 ]; then
+  if [ "$added_status" -eq "$ROOT_READ_ASKED" ]; then
+    caution "firewall rules not read" "sudo asked for a password: script 15 installs the rule that lets this run without one, or run 'sudo -v' first"
+  elif [ "$added_status" -ne 0 ]; then
+    bad "ufw show added failed with status $added_status"
+  elif [ "$missing" -eq 0 ]; then
     ok "all $rule_n rules in ufw-rules.txt are set"
   else
     bad "$missing of $rule_n rules in ufw-rules.txt are not set" "compare with: sudo ufw show added"

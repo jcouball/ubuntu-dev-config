@@ -11,6 +11,7 @@ dock-favorites.txt
 dock-settings.txt
 snap-packages.txt
 sshd-rama.conf
+sudoers-verify-reads
 ufw-rules.txt
 vscode-extensions.txt
 certification

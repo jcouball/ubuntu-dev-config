@@ -23,8 +23,9 @@
 #
 # rama's source follows main: it is the one machine this repo configures, so
 # it takes a commit before it is certified, because the second half of a
-# certification is verify.sh passing on it. It asks for the sudo password,
-# because verify.sh reads sshd's settings and the firewall's rules as root.
+# certification is verify.sh passing on it. verify.sh reads sshd's settings
+# and the firewall's rules as root, through the sudo rule script 15 installs,
+# so this script asks for no password and needs no terminal.
 #
 # The push uses rama's deploy key. "Deploy key" in the README says how that is
 # set up.
@@ -396,8 +397,28 @@ HOST_LOG="$LOG_DIR/verify-$STAMP-host-$HOST_NAME.log"
 mkdir -p "$LOG_DIR"
 
 log "Running verify.sh on $HOST_NAME. Transcript: $HOST_LOG"
-echo "   verify.sh reads sshd's settings and the firewall's rules as root, so sudo asks for the password." >&2
-sudo -v || die "sudo was refused. verify.sh needs it to read sshd's settings and the firewall's rules."
+# verify.sh reads sshd's settings and the firewall's rules as root. Script 15
+# installs a sudo rule that allows those reads without a password, so this
+# script needs no terminal. Each read is tried here, because sudo allows each
+# on a line of its own, and -k keeps a password typed earlier from answering
+# for the rule. Where any is refused, ask for the password as before.
+rule_answers=1
+for read_command in \
+  "/usr/sbin/sshd -T -C user=$(id -un),host=client,addr=192.168.0.2" \
+  "/usr/sbin/ufw status verbose" \
+  "/usr/sbin/ufw show added" \
+  "/usr/bin/cat /etc/sudoers.d/verify-reads"; do
+  # shellcheck disable=SC2086  # split on purpose: a command and its arguments
+  sudo -n -k $read_command >/dev/null 2>&1 || rule_answers=0
+done
+if [ "$rule_answers" -eq 0 ]; then
+  echo "   The sudo rule for verify.sh's root reads is not answering, so sudo asks for the password." >&2
+  echo "   Script 15 installs the rule, and runs again only when the rule's text changes." >&2
+  echo "   To make it run again:" >&2
+  echo "     chezmoi state delete --bucket=entryState --key=\"\$HOME/.chezmoiscripts/15_verify_sudo_rule.sh\"" >&2
+  echo "     sudo -v && chezmoi apply" >&2
+  sudo -v || die "sudo was refused. verify.sh needs it to read sshd's settings and the firewall's rules."
+fi
 
 # The commit's own verify.sh, taken from git in step 3, and not the copy in the
 # chezmoi source: the checks are then the commit's whatever happens to that
@@ -415,8 +436,8 @@ HOST_COUNTS="$(verify_counts "$HOST_LOG")"
   || die "verify.sh failed on $HOST_NAME: $(counts_sentence "$HOST_COUNTS"). See $HOST_LOG"
 
 # Nothing left unchecked either. On real hardware a warning or an excluded
-# check is a check that was not made: sshd's settings not read because sudo
-# had lapsed, or a thing this machine turned out not to have. The clean
+# check is a check that was not made: sshd's settings not read because the
+# sudo rule is missing, or a thing this machine turned out not to have. The clean
 # machine excludes some of the same checks, so a tag made here would claim a
 # check that neither half made.
 [ "$(counts_unmade "$HOST_COUNTS")" = "0" ] \
