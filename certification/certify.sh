@@ -312,6 +312,10 @@ if [ "$INSPECT" -eq 1 ]; then
 fi
 
 mkdir -p "$LOG_DIR"
+
+# Bash counts SECONDS up by itself. The run's times are counted from here.
+SECONDS=0
+
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BOOTSTRAP_LOG="$LOG_DIR/bootstrap-$STAMP$LOG_SUFFIX.log"
 VERIFY_LOG="$LOG_DIR/verify-$STAMP$LOG_SUFFIX.log"
@@ -327,6 +331,89 @@ cp "$SCRIPT_DIR/verify.sh" "$VERIFY_SNAPSHOT" \
 
 # A line for the terminal and for the bootstrap log.
 note() { printf '%s\n' "$*" | tee -a "$BOOTSTRAP_LOG" >&2; }
+
+# Put the time at the start of each line, as the line arrives. $1 names the
+# step, for a first line that says when it began.
+#
+# The time is rama's, not the guest's, and is when the line arrived, not when
+# its work began.
+#
+# The VERIFY-COMPLETE line is passed on as it is. It is a record for this script
+# and record.sh to read, and both look for it at the start of a line.
+#
+# perl, as in mac-dev-config's certify.sh, which this is copied from. $| is set
+# so that each line is written at once.
+stamp() {
+  # shellcheck disable=SC2016  # The variables are perl's.
+  /usr/bin/perl -MPOSIX=strftime -e '
+    $| = 1;
+    sub now { strftime("%H:%M:%S", localtime) }
+    print now(), " -- $ARGV[0] started\n";
+    while (defined(my $line = <STDIN>)) {
+      print now(), " " unless $line =~ /^VERIFY-COMPLETE /;
+      print $line;
+    }
+  ' "$1"
+}
+
+# The run's time and each step's share of it, from the times in the bootstrap
+# log. Arguments: the log, then in seconds the time before the bootstrap, the
+# time verify.sh took, and the total.
+#
+# Each ">> " line a provisioning script prints starts a step, which lasts until
+# the next one, so a new script needs nothing added here. What comes before the
+# first is apt, chezmoi and the clone. Steps under 5 seconds are left to the
+# last row, with the time between the parts of the run and the VM's shutdown.
+#
+# A script can name everything it is about to install and only then install it,
+# as the one for the VS Code extensions does. Lines that arrive together and
+# are the same up to a colon are one step, with the number of them. As separate
+# steps, the last name would be given the time of them all.
+#
+# Every row is indented, so record.sh cannot take one for a line it looks for.
+time_summary() {
+  awk -v before="$2" -v verify="$3" -v total="$4" '
+    function row(seconds, name) {
+      printf "  %3d:%02d  %3d%%  %s\n", int(seconds / 60), seconds % 60, \
+        (total > 0 ? 100 * seconds / total + 0.5 : 0), name
+    }
+    function finish(now) {
+      if (step != "" && now - began >= 5) { row(now - began, step); listed += now - began }
+    }
+    BEGIN {
+      print "== Time taken =="
+      row(before, "Create and boot the VM")
+      listed = before + verify
+    }
+    /^== What this run built ==$/ { exit }
+    /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9] / {
+      now = substr($0, 1, 2) * 3600 + substr($0, 4, 2) * 60 + substr($0, 7, 2) + days * 86400
+      # Past midnight. A clock set back by a second or two is not that.
+      if (now < last - 43200) { days++; now += 86400 }
+      if (now < last) now = last
+      last = now
+      text = substr($0, 10)
+      if (step == "") { step = "Install curl, git and chezmoi, clone the repo"; began = now }
+      if (index(text, ">> ") == 1) {
+        text = substr(text, 4)
+        colon = index(text, ": ")
+        kind = colon ? substr(text, 1, colon) : ""
+        if (kind != "" && kind == last_kind && now - arrived <= 1) {
+          step = kind " " (++count) " together"
+        } else {
+          finish(now); step = text; began = now; count = 1
+        }
+        last_kind = kind; arrived = now
+      }
+    }
+    END {
+      finish(last)
+      row(verify, "Verify")
+      row(total > listed ? total - listed : 0, "Everything else")
+      row(total, "Total")
+    }
+  ' "$1"
+}
 
 VM_NAME="rama-cert-$STAMP"
 
@@ -404,10 +491,12 @@ sudo -v && sh -c "$(curl -fsLS get.chezmoi.io)" -- -b /tmp/chezmoi-bootstrap \
   # set +e: the pipeline is expected to fail when the bootstrap fails, and
   # with set -e plus pipefail that would end the script here, before the
   # machine is verified.
+  BEFORE_BOOTSTRAP=$SECONDS
   set +e
-  in_guest 'bash /tmp/bootstrap.sh' 2>&1 | tee -a "$BOOTSTRAP_LOG"
+  in_guest 'bash /tmp/bootstrap.sh' 2>&1 | stamp "Bootstrap" | tee -a "$BOOTSTRAP_LOG"
   INIT_STATUS=${PIPESTATUS[0]}
   set -e
+  note "$(date +%H:%M:%S) -- Bootstrap ended, exit $INIT_STATUS"
   if [ "$INIT_STATUS" -eq 0 ]; then
     log "Bootstrap exited 0."
   else
@@ -455,10 +544,12 @@ copy_to_guest "$VERIFY_SNAPSHOT" /tmp/verify.sh \
   || die "Could not copy verify.sh into the VM."
 
 # set +e: the pipeline is expected to fail when verification fails.
+BEFORE_VERIFY=$SECONDS
 set +e
-in_guest 'bash /tmp/verify.sh' 2>&1 | tee "$VERIFY_LOG"
+in_guest 'bash /tmp/verify.sh' 2>&1 | stamp "Verify" | tee "$VERIFY_LOG"
 VERIFY_STATUS=${PIPESTATUS[0]}
 set -e
+VERIFY_SECONDS=$((SECONDS - BEFORE_VERIFY))
 
 # Never trust a zero exit on its own. verify.sh prints its completion record as
 # the last thing it does, so the last line of the log has to be that record,
@@ -511,6 +602,14 @@ else
 fi
 if [ "$VERIFY_ONLY" -eq 0 ] && [ -n "$BUILT_COMMIT" ]; then
   printf '   Branch: %s\n   Commit: %s\n   Tree:   %s\n' "$TARGET_BRANCH" "$BUILT_COMMIT" "$BUILT_TREE"
+fi
+
+# Where the time went, on the terminal and in the bootstrap log. A summary that
+# cannot be made does not change the verdict.
+if [ "$VERIFY_ONLY" -eq 0 ]; then
+  note ""
+  note "$(time_summary "$BOOTSTRAP_LOG" "$BEFORE_BOOTSTRAP" "$VERIFY_SECONDS" "$SECONDS" || true)"
+  note ""
 fi
 
 # The verdict and the name of the verify log, written to the end of the

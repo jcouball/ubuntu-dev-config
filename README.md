@@ -446,6 +446,10 @@ commit and the tree the VM built, what the VM ran, and the verdict. For a
 branch run made before a merge, put the commit, the tree and the verdict in
 the pull request.
 
+Each line of output in a transcript starts with the time it arrived. The run
+ends with a table of the time each step took and its share of the total, which
+is in the bootstrap log too.
+
 **The verdict.** CERTIFIED needs both of:
 
 - the last line `verify.sh` printed is its `VERIFY-COMPLETE` record, and the
