@@ -56,10 +56,12 @@ machine's subsection that are about reaching it do not apply there.
   it with `chezmoi git -- <args>`. Don't edit the source or a managed
   file in place: a change goes through a pull request in that repo,
   and its README says how changes are tested and certified.
-- When a certification run of one of those repos ends CERTIFIED and
-  its commit is applied on the machine, run that repo's record script
-  without asking, and tell me afterwards. Record nothing else: not a
-  run that failed, and not a commit the run did not build.
+- When a certification run of one of those repos ends CERTIFIED, and
+  the commit on `main` with the tree it built is applied on the
+  machine, run that repo's record script without asking, and tell me
+  afterwards. Compare trees, not SHAs: a rebase merge gives the commit
+  a branch run built a new SHA. Record nothing else: not a run that
+  failed, and not a commit with another tree.
 - Check for an existing checkout before cloning a repo, and check its
   branch and status before changing anything: it may hold work in
   progress. Do test work in a scratch directory of its own under the
@@ -209,10 +211,12 @@ A job run through Rex needs none of this: the Rex server holds it.
 - sudo needs my password, and a remote session cannot type it. Anything
   that needs sudo is mine to run. Ask me, and say what to run.
 - `chezmoi update` asks for that password when a script that needs
-  root runs. Look first: `chezmoi git -- pull`, then `chezmoi status`,
-  and read each script it lists for `sudo`. If none uses it, run
-  `chezmoi update`. If one does, do not start: give me
-  `sudo -v && chezmoi update` to run.
+  root runs. Look first: `chezmoi git -- pull`, then
+  `chezmoi status --exclude=none`, and read each script it lists for
+  `sudo`. Without the option, status hides the scripts that run on
+  every apply. If none uses it, run `chezmoi apply`: `chezmoi update`
+  would pull again, and apply commits you have not read. If one does,
+  do not start: give me `sudo -v && chezmoi update` to run.
 - ubuntu-dev-config's `certify.sh`, `verify.sh` and `record.sh` need no
   password and no terminal.
 
@@ -224,10 +228,15 @@ A job run through Rex needs none of this: the Rex server holds it.
 - sudo needs my password, and a remote session cannot type it. Anything
   that needs sudo is mine to run. Ask me, and say what to run.
 - `chezmoi update` asks for that password when a script that needs
-  root runs. Look first: `chezmoi git -- pull`, then `chezmoi status`,
-  and read each script it lists for `sudo`. If none uses it, run
-  `chezmoi update`. If one does, do not start: give me
-  `sudo -v && chezmoi update` to run.
+  root runs. Look first: `chezmoi git -- pull`, then
+  `chezmoi status --exclude=none`, and read each script it lists for
+  `sudo`. Without the option, status hides the scripts that run on
+  every apply. One of those, script 09, is always listed and uses
+  `sudo` only on cortex, when the Tailscale daemon has to be installed
+  or loaded again: count it only when its own tests say so there. If
+  no script counts, run `chezmoi apply`: `chezmoi update` would pull
+  again, and apply commits you have not read. If one does, do not
+  start: give me `sudo -v && chezmoi update` to run.
 - mac-dev-config's `certify.sh`, `verify.sh` and `record.sh` need no
   password and no terminal.
 - After a restart, cortex refuses key logins until its disk is

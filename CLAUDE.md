@@ -28,6 +28,8 @@ CERTIFIED run without asking, and tell the owner afterwards. Never report a run
 that did not happen. Nothing but `record.sh` pushes to `stable`.
 
 `chezmoi update` asks for the sudo password when a script that needs root
-runs. Look first: `chezmoi git -- pull`, then `chezmoi status`, and read each
-script it lists for `sudo`. If none uses it, run `chezmoi update`. If one does,
-do not start: give the owner `sudo -v && chezmoi update` to run.
+runs. Look first: `chezmoi git -- pull`, then `chezmoi status --exclude=none`,
+and read each script it lists for `sudo`. Without the option, status hides the
+scripts that run on every apply. If none uses it, run `chezmoi apply`:
+`chezmoi update` would pull again, and apply commits you have not read. If one
+does, do not start: give the owner `sudo -v && chezmoi update` to run.
