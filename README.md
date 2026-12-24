@@ -743,7 +743,7 @@ sshd-rama.conf                     sshd settings; script 09 installs it (ignored
 sudoers-verify-reads               the sudo rule for verify.sh; script 15 installs it (ignored)
 ufw-rules.txt                      firewall rules; script 10 adds them (ignored)
 
-dot_zshenv                         every zsh: PATH, with mise's shims
+dot_zshenv                         every zsh: PATH, with mise's shims; PAGER and GIT_PAGER for commands
 dot_zprofile                       login shells: applies .zshenv again
 dot_zshrc                          interactive shells: p10k, mise activate, completions, aliases
 dot_p10k.zsh                       the prompt
@@ -823,6 +823,12 @@ does so with mise's shims directory.
 
 Interactive shells also run `mise activate` from `.zshrc`, which manages `PATH`
 directly and applies a project's own `mise.toml` or `.tool-versions` on `cd`.
+
+### Commands run without a pager
+
+A command run through Rex or ssh does not page its output, because `.zshenv` sets
+`PAGER` and `GIT_PAGER` to `cat` in a non-interactive shell. An interactive shell
+still pages.
 
 ## Remote access over SSH
 

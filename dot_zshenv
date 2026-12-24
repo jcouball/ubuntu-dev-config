@@ -30,3 +30,10 @@ fi
 if [[ -z ${SSH_AUTH_SOCK:-} && -S ${XDG_RUNTIME_DIR:-}/openssh_agent ]]; then
   export SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/openssh_agent
 fi
+
+# Rex and `ssh -t` give a command a terminal, where git opens a pager and waits
+# for a key. Turn the pager off in a shell that is not interactive.
+if [[ ! -o interactive ]]; then
+  export PAGER="${PAGER:-cat}"
+  export GIT_PAGER="${GIT_PAGER:-cat}"
+fi
