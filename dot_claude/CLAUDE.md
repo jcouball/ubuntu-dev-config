@@ -3,6 +3,15 @@
 - Plain, direct language in all output — prose, chat replies, commit
   messages. No flattery, no praise without reason, no AI writing tells.
   For substantial prose editing, the unslop skill is the authority.
+- In documentation, say what happens and which file or setting causes
+  it, then stop. Two or three complete sentences at most is usually
+  enough. The reason goes in the commit message or the pull request,
+  unless a reader would break something without it.
+- In a code comment, say only what the code does not show, which is
+  usually why it is there. One or two complete sentences is usually
+  enough. If the code is clear without a comment, leave it out.
+- In documentation and code comments, name the thing instead of writing
+  "both" or "it". To shorten, remove content, not words from sentences.
 - Never add co-author trailers to commit messages.
 - Never add "Generated with Claude Code" attribution (or any AI
   attribution) to GitHub issues, comments, or any other content.
