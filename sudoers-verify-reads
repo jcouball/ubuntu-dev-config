@@ -7,8 +7,12 @@
 # Every argument is fixed: sudo runs each command with exactly these arguments
 # and no others. A line that ended at the command's path would allow any
 # arguments, and `sshd -f <file>` as root reads a file of the caller's choosing.
+# `visudo -c` alone only checks; with `-f <file>` it would read any file. `ls`
+# of that one folder prints names, owners and modes, and no file's contents.
 # In an argument, sudo needs a backslash before each `=` and `,`.
 @ACCOUNT@ ALL = (root) NOPASSWD: /usr/sbin/sshd -T -C user\=@ACCOUNT@\,host\=client\,addr\=192.168.0.2
 @ACCOUNT@ ALL = (root) NOPASSWD: /usr/sbin/ufw status verbose
 @ACCOUNT@ ALL = (root) NOPASSWD: /usr/sbin/ufw show added
+@ACCOUNT@ ALL = (root) NOPASSWD: /usr/sbin/visudo -c
+@ACCOUNT@ ALL = (root) NOPASSWD: /usr/bin/ls -ln /etc/sudoers.d
 @ACCOUNT@ ALL = (root) NOPASSWD: /usr/bin/cat /etc/sudoers.d/verify-reads

@@ -872,7 +872,7 @@ outbound connections, ping, and `rama.local` name lookups need no rule.
 
 sudo asks for the account's password, with one exception.
 [sudoers-verify-reads](sudoers-verify-reads) is installed as
-`/etc/sudoers.d/verify-reads`, and lets the account run four commands as root
+`/etc/sudoers.d/verify-reads`, and lets the account run these commands as root
 without one:
 
 | Command | What `verify.sh` reads with it |
@@ -880,6 +880,8 @@ without one:
 | `sshd -T -C user=<account>,host=client,addr=192.168.0.2` | The settings sshd will apply to a login, whatever the files say |
 | `ufw status verbose` | Whether the firewall is on, and its defaults |
 | `ufw show added` | The firewall's rules |
+| `visudo -c` | Whether sudo's whole configuration is sound |
+| `ls -ln /etc/sudoers.d` | The names, owners and modes there: that a killed install left nothing behind, and that every file is root's with mode 440 |
 | `cat /etc/sudoers.d/verify-reads` | The rule itself, to compare with the repo's |
 
 They are there so that the full check can be made by something with no
@@ -892,9 +894,10 @@ reads the host keys to start, which is why it needs root, and prints none of
 them.
 
 **The arguments are fixed.** sudo runs each command with exactly the arguments
-in the file. `sudo ufw disable` asks for the password, and so does `sshd -T`
-with any other option. A rule that named `sshd` alone would let the account
-run `sshd -f <file>` as root, which reads a file of the caller's choosing.
+in the file. `sudo ufw disable` asks for the password, and so do `sshd -T`
+with any other option, `visudo` with anything but `-c`, and `ls` of any other
+folder or with other options. A rule that named `sshd` alone would let the account run
+`sshd -f <file>` as root, which reads a file of the caller's choosing.
 
 **Nothing else changes.** Every other sudo command asks for the password,
 `chezmoi apply` and `chezmoi update` included. Their scripts install packages
@@ -940,6 +943,15 @@ mv /etc/sudoers.d/verify-reads.old /etc/sudoers.d/verify-reads
 
 With no `verify-reads.old` there, the machine had no rule before, so remove
 `/etc/sudoers.d/verify-reads` instead.
+
+**`verify.sh` reports what the install leaves alone.** The install puts the
+rule in even where another file already draws a complaint from `visudo -c`.
+`verify.sh` runs `visudo -c` on the whole configuration and fails on any
+complaint, whoever's file it is about. It also fails while a
+`verify-reads.old` or `verify-reads.new` is in `/etc/sudoers.d`, which only an
+install that was killed outright leaves. And it fails if any file in
+`/etc/sudoers.d` is not root's with mode 440: classic `visudo -c` objects to
+that itself, but rama's sudo-rs does not.
 
 **`verify.sh` reads the installed file back** and compares it with the repo's,
 ignoring any password typed earlier in the session, so a pass means the rule

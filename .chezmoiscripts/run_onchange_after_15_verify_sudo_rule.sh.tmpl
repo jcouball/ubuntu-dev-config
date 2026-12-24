@@ -2,14 +2,15 @@
 #
 # Let verify.sh make its root reads without a password.
 #
-# verify.sh reads four things as root: sshd's effective settings, the
-# firewall's state, the firewall's rules, and the file this script installs.
+# verify.sh reads a few things as root: sshd's effective settings, the
+# firewall's state and rules, what `visudo -c` says of sudo's configuration,
+# what is in /etc/sudoers.d, and the file this script installs.
 # Without this rule those checks need `sudo -v` first, which asks for the
 # password, so the full check cannot be made by anything with no terminal to
 # type one at: an agent, or record.sh run by one.
 #
 # The rule is sudoers-verify-reads, installed as /etc/sudoers.d/verify-reads.
-# It allows those four commands, each with its arguments fixed, and nothing
+# It allows those commands, each with its arguments fixed, and nothing
 # else. Everything else sudo does still asks for the password, `chezmoi apply`
 # included.
 #

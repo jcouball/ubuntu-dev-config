@@ -101,20 +101,32 @@ HAS_SYSTEMD=0; [ -d /run/systemd/system ] && HAS_SYSTEMD=1
 # sudo says is passed on and the status is the failure it was. A command that
 # itself exits with $ROOT_READ_ASKED is reported as a plain failure.
 #
-# --no-cache, given first, makes sudo ignore a password typed earlier in the
-# session. The answer then says what the rule allows, not what `sudo -v` did.
+# --no-cache, given before the command, makes sudo ignore a password typed
+# earlier in the session. The answer then says what the rule allows, not what
+# `sudo -v` did.
+#
+# --with-stderr, also given before the command, prints what the command wrote
+# to standard error after its output, for a command whose complaints are the
+# thing being read.
 ROOT_READ_ASKED=75
 root_read() {
-  local err status flags=(-n)
-  if [ "${1:-}" = "--no-cache" ]; then
-    flags=(-n -k)
-    shift
-  fi
+  local err status flags=(-n) with_stderr=0
+  while :; do
+    case "${1:-}" in
+      --no-cache) flags=(-n -k); shift ;;
+      --with-stderr) with_stderr=1; shift ;;
+      *) break ;;
+    esac
+  done
   { err="$({ LC_ALL=C sudo "${flags[@]}" "$@" 1>&3; } 2>&1)"; status=$?; } 3>&1
   if grep -qE '^sudo: (a password is required|interactive authentication is required)' <<<"$err"; then
     return "$ROOT_READ_ASKED"
   fi
-  grep '^sudo: ' <<<"$err" >&2 || true
+  if [ "$with_stderr" -eq 1 ]; then
+    [ -z "$err" ] || printf '%s\n' "$err"
+  else
+    grep '^sudo: ' <<<"$err" >&2 || true
+  fi
   [ "$status" -ne "$ROOT_READ_ASKED" ] || return 1
   return "$status"
 }
@@ -636,6 +648,55 @@ else
     ok "$sudo_rule matches sudoers-verify-reads"
   else
     bad "$sudo_rule differs from sudoers-verify-reads" "script 15 installs it"
+  fi
+
+  # Two things read from one listing of /etc/sudoers.d, which is closed to the
+  # account, so the listing comes through the rule.
+  #
+  # Script 15 stages the rule as verify-reads.new and moves an earlier copy
+  # aside as verify-reads.old, and leaves neither. One still there means an
+  # install was killed outright, and the next one will put a .old back over
+  # whatever is installed. sudo reads neither file: a name with a dot is
+  # skipped.
+  #
+  # Every file there should be root's with mode 440. Classic `visudo -c`
+  # fails on any other mode, but rama's sudo-rs says nothing about it, so the
+  # check below would not catch it.
+  listing_status=0
+  listing="$(root_read --no-cache /usr/bin/ls -ln /etc/sudoers.d)" || listing_status=$?
+  if [ "$listing_status" -eq "$ROOT_READ_ASKED" ]; then
+    caution "/etc/sudoers.d not looked at" "sudo asked for a password, so the rule is missing or is an earlier one: script 15 installs it"
+  elif [ "$listing_status" -ne 0 ]; then
+    bad "/etc/sudoers.d could not be listed" "ls exited $listing_status"
+  else
+    # ls -ln: mode, links, owner's number, group's number, size, three fields
+    # of date, then the name, which may hold spaces.
+    rule_left="$(awk '/^-/ { n = $9; for (i = 10; i <= NF; i++) n = n " " $i; if (n ~ /^verify-reads\.(old|new)$/) printf "%s ", n }' <<<"$listing")"
+    if [ -z "$rule_left" ]; then
+      ok "nothing left beside $sudo_rule by an install that was killed"
+    else
+      bad "left in /etc/sudoers.d by an install of the rule that was killed: $rule_left" "\"The sudo rule for verify.sh\" in the README says what to do"
+    fi
+    wrong_mode="$(awk '/^-/ { n = $9; for (i = 10; i <= NF; i++) n = n " " $i; if (substr($1, 1, 10) != "-r--r-----" || $3 != 0 || $4 != 0) printf "%s (%s, owner %s, group %s)  ", n, substr($1, 1, 10), $3, $4 }' <<<"$listing")"
+    if [ -z "$wrong_mode" ]; then
+      ok "every file in /etc/sudoers.d is root's with mode 440"
+    else
+      bad "files in /etc/sudoers.d that are not root's with mode 440" "$wrong_mode"
+    fi
+  fi
+
+  # sudo's configuration as a whole. Script 15 installs the rule even where
+  # another file already draws a complaint, because that is not the rule's
+  # fault. Here is where such a complaint is reported: `visudo -c` has to accept
+  # everything sudo reads. --with-stderr, because its complaints go there.
+  visudo_status=0
+  visudo_said="$(root_read --no-cache --with-stderr /usr/sbin/visudo -c)" || visudo_status=$?
+  if [ "$visudo_status" -eq "$ROOT_READ_ASKED" ]; then
+    caution "sudo's configuration not checked" "sudo asked for a password, so the rule is missing or is an earlier one: script 15 installs it"
+  elif [ "$visudo_status" -eq 0 ]; then
+    ok "visudo -c accepts sudo's whole configuration"
+  else
+    bad "visudo -c objects to sudo's configuration" "$(grep -v ': parsed OK$' <<<"$visudo_said" | head -3 | tr '\n' ' ')"
   fi
 fi
 
