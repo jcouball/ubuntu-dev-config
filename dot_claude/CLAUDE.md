@@ -56,6 +56,11 @@ machine's subsection that are about reaching it do not apply there.
   it with `chezmoi git -- <args>`. Don't edit the source or a managed
   file in place: a change goes through a pull request in that repo,
   and its README says how changes are tested and certified.
+- Before `chezmoi update` or `chezmoi apply`, run `chezmoi status`. A
+  letter in its first column marks a file changed on the machine since
+  chezmoi last wrote it, and chezmoi stops to ask before it overwrites
+  one. Do not start, and never choose to overwrite it: tell me which
+  file it is.
 - When a certification run of one of those repos ends CERTIFIED, and
   the commit on `main` with the tree it built is applied on the
   machine, run that repo's record script without asking, and tell me
@@ -233,8 +238,19 @@ A job run through Rex needs none of this: the Rex server holds it.
   `sudo`. Without the option, status hides the scripts that run on
   every apply. One of those, script 09, is always listed and uses
   `sudo` only on cortex, when the Tailscale daemon has to be installed
-  or loaded again: count it only when its own tests say so there. If
-  no script counts, run `chezmoi apply`: `chezmoi update` would pull
+  or loaded again: count it only when its own tests say so there.
+  Script 02 does not call `sudo`, but Homebrew does, for a cask that
+  comes as a package and for an App Store app. When 02 is listed, see
+  what it would install:
+
+  ```sh
+  HOMEBREW_BUNDLE_NO_UPGRADE=1 brew-bundle-this-mac check --verbose \
+    --file="$(chezmoi source-path)/dot_Brewfile"
+  ```
+
+  Count it if that names an App Store app, or a cask for which
+  `brew info --cask <cask>` lists a `(Pkg)` or cannot answer. If no
+  script counts, run `chezmoi apply`: `chezmoi update` would pull
   again, and apply commits you have not read. If one does, do not
   start: give me `sudo -v && chezmoi update` to run.
 - mac-dev-config's `certify.sh`, `verify.sh` and `record.sh` need no
