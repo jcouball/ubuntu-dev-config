@@ -689,7 +689,7 @@ Two consequences of the principle:
 | VS Code extensions | `code --install-extension` | [vscode-extensions.txt](vscode-extensions.txt) |
 | GUI applications with no apt source | snap | [snap-packages.txt](snap-packages.txt) |
 | The powerlevel10k zsh theme, and the `jcouball/scripts` utilities | git checkouts kept by chezmoi | [.chezmoiexternal.toml](.chezmoiexternal.toml) |
-| The MesloLGS NF font the prompt needs | files downloaded once by chezmoi | [.chezmoiexternal.toml](.chezmoiexternal.toml) |
+| The MesloLGS NF font the prompt needs | files downloaded once by chezmoi, from GitHub or, when that fails, jsDelivr | [.chezmoiexternal.toml](.chezmoiexternal.toml) |
 | Dock launchers for web pages, and their icons | chezmoi | [dot_local/share/private_applications](dot_local/share/private_applications), [dot_local/share/icons](dot_local/share/icons) |
 | The dock's pinned launchers and settings | gsettings | [dock-favorites.txt](dock-favorites.txt), [dock-settings.txt](dock-settings.txt) |
 | Config files | chezmoi | the `dot_*` files |

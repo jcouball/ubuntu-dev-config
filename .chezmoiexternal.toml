@@ -19,18 +19,28 @@
 # The Nerd Font the prompt theme draws its separators and icons from. These
 # files never change upstream, so chezmoi downloads them once and does not
 # refresh them. Script 07 rebuilds the font cache and sets Ptyxis to use it.
+# GitHub can answer 503 for these files, and chezmoi does not retry a download,
+# so `urls` names a second host.
 [".local/share/fonts/MesloLGS NF Regular.ttf"]
     type = "file"
-    url = "https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Regular.ttf"
+    url = "https://github.com/romkatv/powerlevel10k-media/raw/145eb9fbc2f42ee408dacd9b22d8e6e0e553f83d/MesloLGS%20NF%20Regular.ttf"
+    urls = ["https://cdn.jsdelivr.net/gh/romkatv/powerlevel10k-media@145eb9fbc2f42ee408dacd9b22d8e6e0e553f83d/MesloLGS%20NF%20Regular.ttf"]
+    checksum.sha256 = "d97946186e97f8d7c0139e8983abf40a1d2d086924f2c5dbf1c29bd8f2c6e57d"
 
 [".local/share/fonts/MesloLGS NF Bold.ttf"]
     type = "file"
-    url = "https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Bold.ttf"
+    url = "https://github.com/romkatv/powerlevel10k-media/raw/145eb9fbc2f42ee408dacd9b22d8e6e0e553f83d/MesloLGS%20NF%20Bold.ttf"
+    urls = ["https://cdn.jsdelivr.net/gh/romkatv/powerlevel10k-media@145eb9fbc2f42ee408dacd9b22d8e6e0e553f83d/MesloLGS%20NF%20Bold.ttf"]
+    checksum.sha256 = "b6c0199cf7c7483c8343ea020658925e6de0aeb318b89908152fcb4d19226003"
 
 [".local/share/fonts/MesloLGS NF Italic.ttf"]
     type = "file"
-    url = "https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Italic.ttf"
+    url = "https://github.com/romkatv/powerlevel10k-media/raw/145eb9fbc2f42ee408dacd9b22d8e6e0e553f83d/MesloLGS%20NF%20Italic.ttf"
+    urls = ["https://cdn.jsdelivr.net/gh/romkatv/powerlevel10k-media@145eb9fbc2f42ee408dacd9b22d8e6e0e553f83d/MesloLGS%20NF%20Italic.ttf"]
+    checksum.sha256 = "6f357bcbe2597704e157a915625928bca38364a89c22a4ac36e7a116dcd392ef"
 
 [".local/share/fonts/MesloLGS NF Bold Italic.ttf"]
     type = "file"
-    url = "https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Bold%20Italic.ttf"
+    url = "https://github.com/romkatv/powerlevel10k-media/raw/145eb9fbc2f42ee408dacd9b22d8e6e0e553f83d/MesloLGS%20NF%20Bold%20Italic.ttf"
+    urls = ["https://cdn.jsdelivr.net/gh/romkatv/powerlevel10k-media@145eb9fbc2f42ee408dacd9b22d8e6e0e553f83d/MesloLGS%20NF%20Bold%20Italic.ttf"]
+    checksum.sha256 = "56b4131adecec052c4b324efb818dd326d586dbc316fc68f98f1cae2eb8d1220"
