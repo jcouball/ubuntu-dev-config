@@ -42,6 +42,11 @@ precmd() { vcs_info; }
 zstyle ':vcs_info:git:*' formats ' (%b)'
 zstyle ':vcs_info:*' enable git
 
+# .zshenv sets PAGER and GIT_PAGER to cat in a non-interactive shell, and this
+# shell can inherit them. Unset them, so that this shell has a pager.
+[[ ${PAGER:-} == cat ]] && unset PAGER
+[[ ${GIT_PAGER:-} == cat ]] && unset GIT_PAGER
+
 # Aliases
 alias ll='ls -lh'
 alias gs='git status'

@@ -545,6 +545,27 @@ if command -v zsh >/dev/null 2>&1; then
     *)  bad "ruby resolves to $interactive_ruby in an interactive login shell" "expected a path under ~/.local/share/mise" ;;
   esac
 
+  # Unset PAGER and GIT_PAGER first, so that this tests the values that .zshenv
+  # sets and not inherited ones.
+  # shellcheck disable=SC2016  # The zsh this starts expands the variables.
+  command_pagers="$(env -u PAGER -u GIT_PAGER zsh -c 'printf "%s,%s" "${PAGER:-unset}" "${GIT_PAGER:-unset}"' 2>/dev/null)"
+  if [ "$command_pagers" = "cat,cat" ]; then
+    ok "a command gets no pager"
+  else
+    bad "a command gets a pager: PAGER,GIT_PAGER is '$command_pagers'" "expected cat,cat, set in .zshenv"
+  fi
+
+  # shellcheck disable=SC2016  # The zsh this starts expands the variables.
+  terminal_pagers="$(PAGER=cat GIT_PAGER=cat script -qec 'zsh -lic "printf \"pagers=%s,%s\n\" \"\${PAGER:-unset}\" \"\${GIT_PAGER:-unset}\""' /dev/null </dev/null 2>&1 \
+    | tr -d '\r' \
+    | sed -n 's/.*pagers=//p' \
+    | tail -1)"
+  if [ "$terminal_pagers" = "unset,unset" ]; then
+    ok "an interactive shell keeps its pager"
+  else
+    bad "an interactive shell has no pager: PAGER,GIT_PAGER is '$terminal_pagers'" "expected unset,unset; .zshrc unsets an inherited cat"
+  fi
+
   # An interactive login shell must start cleanly: no output at all, and a zero
   # exit. A login shell, so that .zprofile and .zlogin are read as well as
   # .zshrc: it is what a terminal opens. One line is not allowed through. A single "command not found" from .zshrc
