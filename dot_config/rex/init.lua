@@ -1,0 +1,5 @@
+-- The Rex server on rama reads this file when it starts, and again at
+-- `rex config reload`, which script 14 runs when this file changes.
+--
+-- Nothing is set here. The file is managed so that a change to it on rama
+-- shows in `chezmoi status`.
