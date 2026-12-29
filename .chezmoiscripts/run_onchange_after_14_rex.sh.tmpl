@@ -29,6 +29,14 @@
 # The outcome is judged by reading both settings back, not by what the
 # commands returned. A failure exits non-zero, so run_onchange_ does not
 # record the script as run and the next apply tries again.
+#
+# LAST, THE SERVER READS ITS CONFIG FILE AGAIN. chezmoi manages
+# ~/.config/rex/init.lua, and a server reads that file only when it starts
+# and at `rex config reload`. The line below holds the file's checksum, so
+# this script runs again when the file changes. A reload the server refuses
+# fails the script, like the settings above, so the next apply tries again.
+#
+# init.lua: {{ include "dot_config/rex/init.lua" | sha256sum }}
 
 set -euo pipefail
 
@@ -91,3 +99,14 @@ if [ "$(loginctl show-user "$user" --property=Linger --value 2>/dev/null || true
   echo "   Turn it on:  sudo loginctl enable-linger $user   then run 'chezmoi apply' again." >&2
   exit 1
 fi
+
+# With no server running, the connection through rex.socket starts one, which
+# reads the file as it starts.
+if ! reload_said="$(/usr/bin/rex config reload 2>&1)"; then
+  echo "❌ The Rex server did not take ~/.config/rex/init.lua:" >&2
+  printf '%s\n' "$reload_said" | sed 's/^/   /' >&2
+  echo "   If a line above names init.lua, fix it in the chezmoi source. Then run 'chezmoi apply' again." >&2
+  exit 1
+fi
+# A warning is a line the server skipped: the reload still counts.
+grep -E '^warning ' <<<"$reload_said" || true

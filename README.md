@@ -756,6 +756,7 @@ private_dot_ssh/private_config     outbound ssh; the private keys are not manage
 private_dot_ssh/private_authorized_keys.tmpl   the public keys that open rama
 dot_config/mise/config.toml        the runtimes and tools mise installs
 dot_config/topgrade.toml           update policy
+dot_config/rex/init.lua            Rex's config file, which sets nothing yet
 dot_pip/pip.conf / pip.conf.external
 empty_dot_irbrc
 dot_local/bin/executable_dock-capture     copies the live dock into the two dock files
@@ -802,7 +803,7 @@ Script 13 is `run_`, and runs on every apply.
 | `after_11_dock` | Sets the dock's pinned launchers to `dock-favorites.txt` and its settings to `dock-settings.txt`, resetting every other dock setting to its default; fails outside a desktop session, so a later apply retries | either list changes |
 | `after_12_mouse_scroll` | Turns on natural scrolling for the mouse wheel; skips itself where GNOME is not installed, and fails outside a desktop session, so a later apply retries | the script changes |
 | `after_13_git_hooks_path` | Sets `core.hooksPath` to `.githooks` in the chezmoi source, so git runs [the hooks](#the-hooks) there | every apply |
-| `after_14_rex` | Enables `rex.socket` for the account and turns on lingering; stops on a copy of the Rex units in `~/.config/systemd/user`; skips itself where systemd is not running | the script changes |
+| `after_14_rex` | Enables `rex.socket` for the account and turns on lingering; stops on a copy of the Rex units in `~/.config/systemd/user`; has the server read `init.lua` again; skips itself where systemd is not running | the script or `dot_config/rex/init.lua` changes |
 | `after_15_verify_sudo_rule` | Installs `sudoers-verify-reads` as `/etc/sudoers.d/verify-reads`, after `visudo -c` accepts it, and removes it again if `visudo -c` objects to something with it in place that it did not object to without it; skips itself where sudo is not installed | `sudoers-verify-reads` changes |
 
 `before_` scripts run before chezmoi writes any file; `after_` scripts run
@@ -1041,6 +1042,12 @@ It does not run `rex server install`, which can write its own copies of the
 units to `~/.config/systemd/user`. A copy there is used instead of the
 package's and does not change when the package does. Script 14 stops if it
 finds one.
+
+**`~/.config/rex/init.lua` is managed and sets nothing**, so a change to
+Rex's config file on rama shows in `chezmoi status`. The server reads the
+file when it starts and at `rex config reload`, which script 14 runs when the
+file changes. A reload the server refuses fails the apply. `verify.sh` checks
+the file with `rex config check`.
 
 **Lingering keeps the account's services running with nobody logged in.**
 Without it systemd stops the server, and every program in its terminals, a few

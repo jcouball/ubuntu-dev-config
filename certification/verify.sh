@@ -930,6 +930,14 @@ else
       "candidate: ${rex_candidate:-none}; see: apt-cache policy rex, and /etc/apt/preferences.d/rex"
 fi
 
+# ~/.config/rex/init.lua, which chezmoi manages. `rex config check` loads the
+# file without a server and exits 1 when the file has an error.
+if /usr/bin/rex config check >/dev/null 2>&1; then
+  ok "Rex finds no error in init.lua"
+else
+  bad "Rex finds an error in init.lua" "rex config check"
+fi
+
 if [ "$HAS_SYSTEMD" -eq 0 ]; then
   excluded "the Rex server's units and lingering not verified" "systemd is not running here"
 else
