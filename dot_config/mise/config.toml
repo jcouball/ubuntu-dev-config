@@ -12,7 +12,7 @@
 go = "1.27.5"
 node = "26.15.1"
 python = "3.15.3"
-ruby = "4.0.10"
+ruby = "4.1.0"
 rust = "1.100.1"
 
 # Tools in mise's registry. `latest` means `mise upgrade` (and so topgrade)
