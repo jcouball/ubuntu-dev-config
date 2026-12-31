@@ -203,12 +203,33 @@ the connection drops.
 A job run through Rex needs none of this: the Rex server holds it.
 
 - Windows sshd kills everything a session started when the session
-  closes, including `Start-Process` children. For a job longer than a
-  few minutes, start it detached with
-  `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ...; CurrentDirectory = ... }`,
-  using the full path from `(Get-Command pwsh).Source` (a bare `pwsh`
-  fails with ReturnValue 9). Have the job write a log file that ends
-  with a `DONE` line, and poll the log with short separate ssh calls.
+  closes, including `Start-Process` children. Start a job longer than
+  a few minutes with `start-detached.ps1`, and collect the job's
+  status from a later session with `wait-detached.ps1`:
+
+  ```sh
+  ssh sophon '& "$HOME\.local\bin\start-detached.ps1" -Log <log file> -- <program> <argument> ...'
+  ssh sophon '& "$HOME\.local\bin\wait-detached.ps1" -Log <log file> -TimeoutSeconds 540; exit $LASTEXITCODE'
+  ```
+
+- The log file must not exist yet. The job ends the log with
+  `DONE exit=<status>`, and `wait-detached.ps1` exits with that
+  status. Without `; exit $LASTEXITCODE`, ssh returns 1 for every
+  status but 0.
+- The last line `wait-detached.ps1` prints starts with `DONE`,
+  `TIMEOUT` or `LOST`. `TIMEOUT`, exit 124, means `-TimeoutSeconds`
+  passed and the job is still running. `LOST`, exit 125, means the
+  job's process is gone and the log has no `DONE` line.
+- Without `-TimeoutSeconds`, `wait-detached.ps1` runs for as long as
+  the job does. After `TIMEOUT` or a dropped connection, run
+  `wait-detached.ps1` again.
+- The job gets the environment of a new logon, not the environment of
+  the ssh session. A variable set in the session, `$env:PATH`
+  included, is not in the job. Set the variable in a `.ps1` file and
+  start that file.
+- The program is a `.ps1`, `.exe`, `.com`, `.bat` or `.cmd` file, and
+  each argument reaches the program whole. "A long job over ssh" in
+  windows-dev-config's README lists what `start-detached.ps1` refuses.
 - A dropped connection does not kill a job that is already running, and
   ssh exits 255. Never pipe a long ssh command through `cut` or `tail`:
   the pipeline's exit status hides the 255. After a 255, reconnect and
