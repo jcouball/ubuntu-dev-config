@@ -101,6 +101,9 @@ the connection drops.
   rex -S ssh://rama kill agent-pr-123-tests
   ```
 
+- **Write `rex -S ssh://<host>` out in every command.** zsh does not
+  split a variable into words, so `R="rex -S ssh://rama"; $R run`
+  fails with exit 127.
 - **The exit status** of `run --wait` is the command's own. `--json`
   prints the id of the block the command runs in, and `--keep-open`
   keeps that block after the command ends, which `capture` needs.
@@ -117,6 +120,22 @@ the connection drops.
   `rex -S ssh://rama cp -s <label> :<remote path> <local path>`.
   The copy needs a session on the server, so name the task's. Between
   two other machines, copy to this one and then on.
+- **To test a branch that isn't pushed,** commit the work, check that
+  `git status --short` prints nothing, and send the whole branch as a
+  git bundle:
+
+  ```sh
+  git bundle create pr.bundle <branch>
+  rex -S ssh://<host> cp -s <label> pr.bundle :<scratch directory>/pr.bundle
+  ```
+
+  Name the branch, not `HEAD`. In the scratch directory there, run
+  `git clone -b <branch> pr.bundle <directory>`, and check that
+  `git rev-parse HEAD` in the clone prints the commit the branch is at
+  here. The clone has that branch only: add `main` or `--tags` to
+  `git bundle create` if the test needs them. To send a later version,
+  copy a new bundle over the old one, then run `git fetch origin` and
+  `git checkout --detach origin/<branch>` in the clone.
 - **A job of more than a few minutes:** leave out `--wait`, keep the
   block id, and collect the status later with
   `rex -S ssh://rama wait <block id>`.
@@ -190,11 +209,7 @@ the connection drops.
   checkout there before cloning, and check its branch and status before
   changing anything: it may hold work in progress.
 - Do test work in a scratch directory of its own under
-  `C:\Users\james`, never in those checkouts. To test a branch that
-  isn't pushed, send it as a git bundle
-  (`git bundle create pr.bundle main..<branch>`, naming the branch, not
-  `HEAD`), clone the existing checkout into the scratch directory, and
-  `git fetch` the bundle there.
+  `C:\Users\james`, never in those checkouts.
 - Never stop processes by name here (`Get-Process ruby | Stop-Process`,
   `taskkill /IM`).
 
